@@ -316,6 +316,108 @@ h1, h2, h3 {
   }
 }
 
+/* Movimiento con propósito: revela jerarquía y avance sin competir con los
+   datos. Las duraciones son breves para que también funcione al proyectar. */
+@keyframes meeting-slide-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes meeting-line-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes meeting-point-in {
+  from { opacity: 0; transform: scale(.45); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes result-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes result-grow-y {
+  from { opacity: .35; transform: scaleY(.08); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+
+@keyframes result-grow-x {
+  from { transform: scaleX(.04); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes result-ring-in {
+  from { opacity: .4; transform: scale(.78) rotate(-12deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+.meeting-slide {
+  animation: meeting-slide-in .5s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.meeting-chart {
+  animation: result-rise .62s .08s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.meeting-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: meeting-line-draw 1.1s .25s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.meeting-point {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: meeting-point-in .45s var(--meeting-delay, 0ms) cubic-bezier(.22, 1.4, .36, 1) both;
+}
+
+.meeting-card-enter {
+  animation: result-rise .48s var(--meeting-delay, 0ms) cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.meeting-score-orbit {
+  animation: result-ring-in .7s .12s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.result-card-enter {
+  animation: result-rise .52s var(--result-delay, 0ms) cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.result-tube-fill {
+  transform-origin: center bottom;
+  animation: result-grow-y .8s var(--result-delay, 0ms) cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.result-progress-fill {
+  transform-origin: left center;
+  animation: result-grow-x .75s var(--result-delay, 0ms) cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.result-score-ring {
+  animation: result-ring-in .55s var(--result-delay, 0ms) cubic-bezier(.16, 1, .3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meeting-slide,
+  .meeting-chart,
+  .meeting-line,
+  .meeting-point,
+  .meeting-card-enter,
+  .meeting-score-orbit,
+  .result-card-enter,
+  .result-tube-fill,
+  .result-progress-fill,
+  .result-score-ring {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
+
 /* ── Impresión ──
    La reunión de CCAA se hace con el documento sobre la mesa. Al imprimir se
    quitan los controles, se despliega todo el detalle que en pantalla está

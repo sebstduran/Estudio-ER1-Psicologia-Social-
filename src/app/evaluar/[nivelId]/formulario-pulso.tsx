@@ -147,7 +147,7 @@ function SelectorFocos({
         <div>
           <p className="text-sm font-semibold">¿Dónde conviene mirar con más atención?</p>
           <p className="mt-1 text-xs leading-relaxed text-muted">
-            Elige uno o dos elementos. No tienes que calificarlos.
+            Opcional: elige uno o dos elementos si quieres precisar dónde está la dificultad.
           </p>
         </div>
         <span className="rounded-full border border-proceso-line bg-surface/70 px-3 py-1 font-mono text-[0.64rem] text-proceso">
@@ -239,10 +239,7 @@ export function FormularioPulso({
   const competenciaActual = competencias[paso];
   const estaCompleta = (competencia: CompetenciaParaEvaluar) => {
     const respuesta = respuestas[competencia.id];
-    if (!respuesta) return false;
-    if (!NECESITA_FOCO.has(respuesta)) return true;
-    const cantidad = focos[competencia.id]?.length ?? 0;
-    return cantidad >= 1 && cantidad <= 2;
+    return Boolean(respuesta);
   };
   const totalRespondidas = competencias.filter(estaCompleta).length;
   const todoCompleto = totalRespondidas === competencias.length;
@@ -359,9 +356,7 @@ export function FormularioPulso({
               <div className="flex items-center gap-3">
                 {!pasoCompleto && (
                   <span className="text-[0.7rem] text-muted-2">
-                    {necesitaFoco && seleccionados.length === 0
-                      ? "Elige al menos un foco"
-                      : "Elige cómo está el curso"}
+                    Elige cómo está el curso
                   </span>
                 )}
                 <Button

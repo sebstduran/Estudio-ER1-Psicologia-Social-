@@ -548,7 +548,7 @@ export default async function ResultadosPage({
         <div className="relative flex flex-wrap items-center gap-2">
           {d.totalVotos > 0 && (
             <Link href={`/reunion/${id}`}>
-              <Button className="!bg-white !text-[#111318] hover:!bg-white/90">Presentar la reunión</Button>
+              <Button className="!bg-white !text-[#111318] hover:!bg-white/90">Presentar en pantalla</Button>
             </Link>
           )}
           {d.totalVotos > 0 && (

@@ -43,12 +43,12 @@ const TEXTO: Record<PasoId, { titulo: string; ayuda: string; pendiente: string }
   },
   docentes: {
     titulo: "Quién hace clases en cada una",
-    ayuda: "No crean cuenta: entran por un enlace que tú les mandas.",
+    ayuda: "Elige su asignatura. El sistema le mostrará automáticamente solo las competencias que le corresponden.",
     pendiente: "Agrega al menos un docente para continuar.",
   },
   vinculos: {
-    titulo: "Confirma el cruce de las asignaturas",
-    ayuda: "Los programas ya vienen vinculados con las competencias del ciclo. Revisa solo si algo no calza.",
+    titulo: "Revisa el cruce automático",
+    ayuda: "Las competencias se cargan desde los programas oficiales. Solo abre una asignatura si necesitas corregir una excepción.",
     pendiente: "Marca al menos un vínculo para terminar.",
   },
 };

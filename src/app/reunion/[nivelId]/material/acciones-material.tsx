@@ -292,10 +292,10 @@ export function AccionesMaterial(props: Props) {
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={guardarPdf} className="rounded-full bg-[#111318] px-4 py-2.5 text-sm font-medium text-white transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111318]">
-            Guardar informe en PDF
+            Guardar presentación en PDF
           </button>
           <button type="button" onClick={descargarPng} className="rounded-full border border-black/12 bg-white px-4 py-2.5 text-sm font-medium text-[#111318] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111318]">
-            Descargar gráfico PNG
+            Descargar resumen como imagen
           </button>
           <button type="button" onClick={descargarCsv} className="rounded-full border border-black/12 bg-white px-4 py-2.5 text-sm font-medium text-[#111318] transition-colors hover:bg-[#f3f4f6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111318]">
             Descargar datos CSV

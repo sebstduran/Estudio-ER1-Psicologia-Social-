@@ -33,6 +33,8 @@ export type ResumenNivel = {
   competencias: number;
   asignaturas: number;
   docentes: number;
+  /** Docentes que tienen al menos una asignatura vinculada a competencias. */
+  docentesEsperados: number;
   /** Reparto de severidad de la reunión en curso. */
   severidades: Record<Severidad, number>;
   /** Cada competencia del ciclo, ordenada por urgencia. */
@@ -63,6 +65,13 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
       },
       _count: { select: { competencias: true, asignaturas: true, docentes: true } },
       asignaturas: { select: { _count: { select: { mapeos: true } } } },
+      docentes: {
+        select: {
+          asignaturas: {
+            select: { asignatura: { select: { _count: { select: { mapeos: true } } } } },
+          },
+        },
+      },
     },
   });
   if (niveles.length === 0) return [];
@@ -178,6 +187,10 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
               ? 4
               : 5;
 
+    const docentesEsperados = n.docentes.filter((docente) =>
+      docente.asignaturas.some((item) => item.asignatura._count.mapeos > 0)
+    ).length;
+
     return {
       id: n.id,
       codigo: n.codigo,
@@ -192,6 +205,7 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
       competencias: n._count.competencias,
       asignaturas: n._count.asignaturas,
       docentes: n._count.docentes,
+      docentesEsperados,
       severidades,
       competenciasDelCiclo,
       docentesQueRespondieron: reunion ? (docentesPorReunion.get(reunion.id)?.size ?? 0) : 0,

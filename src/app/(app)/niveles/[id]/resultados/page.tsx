@@ -519,6 +519,9 @@ export default async function ResultadosPage({
   const atencion = conDatos.filter((c) => c.severidad !== "CONSOLIDADO");
   const consolidadas = conDatos.filter((c) => c.severidad === "CONSOLIDADO");
   const sinDatos = d.competencias.filter((c) => c.severidad === "SIN_DATOS");
+  const docentesHabilitados = d.participacion.filter((p) => p.esperadas > 0);
+  const docentesCompletos = docentesHabilitados.filter((p) => p.completo);
+  const docentesPendientes = docentesHabilitados.filter((p) => !p.completo);
 
   return (
     <div className="product-page">
@@ -537,7 +540,7 @@ export default async function ResultadosPage({
           </p>
           <div className="relative mt-5 flex flex-wrap gap-2 text-[0.7rem]">
             <span className="rounded-full border border-white/12 bg-white/6 px-3 py-1.5 text-white/60"><b className="text-white">{NOMBRE_CICLO[d.nivel.ciclo as CicloMalla]}</b> · {HITO_CICLO[d.nivel.ciclo as CicloMalla]}</span>
-            <span className="rounded-full border border-white/12 bg-white/6 px-3 py-1.5 text-white/60"><b className="font-mono text-white">{d.participacion.filter((p) => p.completo).length}</b> docentes</span>
+            <span className="rounded-full border border-white/12 bg-white/6 px-3 py-1.5 text-white/60"><b className="font-mono text-white">{docentesCompletos.length}/{docentesHabilitados.length}</b> docentes</span>
             <span className="rounded-full border border-white/12 bg-white/6 px-3 py-1.5 text-white/60"><b className="font-mono text-white">{d.totalVotos}</b> juicios de competencia</span>
             <span className={`rounded-full border px-3 py-1.5 ${hayActa ? "border-logrado/30 bg-logrado/15 text-white" : "border-white/12 bg-white/6 text-white/60"}`}><b className="font-mono">{totalActas}</b> {totalActas === 1 ? "acta" : "actas"}</span>
           </div>
@@ -554,10 +557,21 @@ export default async function ResultadosPage({
             </Link>
           )}
           <Link href={`/niveles/${id}`}>
-            <Button variant="secondary" className="!border-white/20 !bg-white/8 !text-white hover:!bg-white/14">Configurar</Button>
+            <Button variant="secondary" className="!border-white/20 !bg-white/8 !text-white hover:!bg-white/14">Volver al nivel</Button>
           </Link>
         </div>
       </div>
+
+      {docentesPendientes.length > 0 && (
+        <section className="mb-6 flex flex-col gap-4 rounded-2xl border border-proceso-line bg-proceso-tint/55 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-mono text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-proceso">RESULTADO PRELIMINAR</p>
+            <p className="mt-1 text-sm font-medium">Faltan {docentesPendientes.length} {docentesPendientes.length === 1 ? "respuesta" : "respuestas"}: {docentesPendientes.map((p) => p.nombre).join(", ")}.</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">Los gráficos y las recomendaciones se actualizarán automáticamente cuando respondan.</p>
+          </div>
+          <Link href={`/niveles/${id}#respuestas-docentes`} className="shrink-0"><Button variant="secondary" size="sm">Revisar accesos</Button></Link>
+        </section>
+      )}
 
       {d.totalVotos > 0 && (
         <nav

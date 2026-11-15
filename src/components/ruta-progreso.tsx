@@ -5,6 +5,7 @@ type Etapa = {
   titulo: string;
   apoyo: string;
   href?: string;
+  accion?: string;
 };
 
 export function RutaProgreso({
@@ -41,7 +42,7 @@ export function RutaProgreso({
                 </span>
                 <span className="text-center text-[0.6rem] font-semibold leading-tight sm:truncate sm:text-left sm:text-sm">{etapa.titulo}</span>
                 {etapa.href && completa && (
-                  <span className="hidden text-[0.62rem] font-medium text-logrado sm:inline">Editar</span>
+                  <span className="hidden text-[0.62rem] font-medium text-logrado sm:inline">{etapa.accion ?? "Abrir"}</span>
                 )}
               </div>
               <span className={`mt-1.5 hidden truncate pl-8 text-[0.65rem] lg:block ${activa ? "text-white/48" : "text-muted-2"}`}>
@@ -66,7 +67,7 @@ export function RutaProgreso({
               {etapa.href ? (
                 <Link
                   href={etapa.href}
-                  aria-label={`Editar ${etapa.titulo}: ${etapa.apoyo}`}
+                  aria-label={`${etapa.accion ?? "Abrir"} ${etapa.titulo}: ${etapa.apoyo}`}
                   className="block rounded-[0.8rem] outline-none transition-opacity hover:opacity-75 focus-visible:ring-2 focus-visible:ring-ua/45"
                 >
                   {contenido}

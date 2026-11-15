@@ -76,7 +76,7 @@ function ControlPulso({
         {OPCIONES.map((opcion) => (
           <label
             key={opcion.value}
-            className={`group flex min-h-36 cursor-pointer select-none flex-col rounded-2xl border border-border bg-surface/72 p-4 text-left text-muted transition-all hover:-translate-y-0.5 hover:border-border-strong hover:bg-surface ${opcion.activo}`}
+            className={`group flex min-h-0 cursor-pointer select-none flex-row items-center gap-3 rounded-2xl border border-border bg-surface/72 p-3.5 text-left text-muted transition-all hover:border-border-strong hover:bg-surface sm:min-h-36 sm:flex-col sm:items-stretch sm:gap-0 sm:p-4 sm:hover:-translate-y-0.5 ${opcion.activo}`}
           >
             <input
               type="radio"
@@ -87,7 +87,7 @@ function ControlPulso({
               required
               className="sr-only"
             />
-            <span className="flex items-center justify-between gap-3">
+            <span className="flex shrink-0 items-center justify-between gap-3 sm:w-full">
               <span className="flex gap-1" aria-hidden="true">
                 {[0, 1, 2].map((segmento) => (
                   <i
@@ -100,12 +100,12 @@ function ControlPulso({
                 ✓
               </span>
             </span>
-            <span className="mt-auto pt-5">
+            <span className="min-w-0 flex-1 sm:mt-auto sm:pt-5">
               <strong className="block text-sm font-semibold text-current">{opcion.principal}</strong>
               <small className="mt-1 block text-[0.68rem] font-medium uppercase tracking-[.08em] opacity-55">
                 {opcion.oficial}
               </small>
-              <span className="mt-2 block text-xs leading-relaxed opacity-70">{opcion.apoyo}</span>
+              <span className="mt-2 hidden text-xs leading-relaxed opacity-70 sm:block">{opcion.apoyo}</span>
             </span>
           </label>
         ))}

@@ -15,21 +15,27 @@ const ETAPAS = [
 
 function siguientePaso(nivel: ResumenNivel) {
   if (nivel.pasoConfiguracion < 5) return { numero: "01", titulo: "Prepara la comunidad", ayuda: "Define nivel, asignaturas, docentes y competencias.", boton: "Continuar preparando", href: `/niveles/${nivel.id}` };
-  if (!nivel.evaluado) return { numero: "02", titulo: "Recibe las respuestas", ayuda: "Comparte el enlace. El equipo docente solo tendrá que responder.", boton: "Ver enlace para docentes", href: `/niveles/${nivel.id}` };
+  if (nivel.docentesEsperados === 0) return { numero: "01", titulo: "Conecta al equipo", ayuda: "Asigna a cada docente una asignatura vinculada a las competencias para crear sus preguntas.", boton: "Revisar equipo", href: `/niveles/${nivel.id}/configurar/docentes` };
+  if (nivel.docentesQueRespondieron < nivel.docentesEsperados) {
+    const faltan = nivel.docentesEsperados - nivel.docentesQueRespondieron;
+    return nivel.docentesQueRespondieron === 0
+      ? { numero: "02", titulo: "Recibe las respuestas", ayuda: "Comparte el enlace. El equipo docente entra sin cuenta ni contraseña.", boton: "Ver enlaces docentes", href: `/niveles/${nivel.id}#respuestas-docentes` }
+      : { numero: "02", titulo: "Completa la voz del equipo", ayuda: `${nivel.docentesQueRespondieron} de ${nivel.docentesEsperados} respondieron. Faltan ${faltan}; puedes reenviarles su acceso.`, boton: "Revisar respuestas", href: `/niveles/${nivel.id}#respuestas-docentes` };
+  }
   if (!nivel.actaSubida) return { numero: "03", titulo: "Sube el acta", ayuda: "Une el registro de la reunión con las respuestas del equipo.", boton: "Subir acta de la reunión", href: `/niveles/${nivel.id}` };
   return { numero: "04", titulo: "Revisa los resultados", ayuda: "Ya está todo listo: conoce cómo está el nivel y qué conviene reforzar.", boton: "Ver análisis del nivel", href: `/niveles/${nivel.id}/resultados` };
 }
 
 function prioridad(niveles: ResumenNivel[]) {
   return [...niveles].sort((a, b) => {
-    const estado = (n: ResumenNivel) => n.pasoConfiguracion < 5 ? 0 : !n.evaluado ? 1 : !n.actaSubida ? 2 : 3;
+    const estado = (n: ResumenNivel) => n.pasoConfiguracion < 5 || n.docentesEsperados === 0 ? 0 : n.docentesQueRespondieron < n.docentesEsperados ? 1 : !n.actaSubida ? 2 : 3;
     return estado(a) - estado(b);
   })[0];
 }
 
 function NivelPrincipal({ nivel }: { nivel: ResumenNivel }) {
   const paso = siguientePaso(nivel);
-  const etapaActual = nivel.pasoConfiguracion < 5 ? 1 : !nivel.evaluado ? 2 : !nivel.actaSubida ? 3 : 4;
+  const etapaActual = nivel.pasoConfiguracion < 5 || nivel.docentesEsperados === 0 ? 1 : nivel.docentesQueRespondieron < nivel.docentesEsperados ? 2 : !nivel.actaSubida ? 3 : 4;
   const etapas = ETAPAS.map((etapa) =>
     etapa.numero === 1
       ? { ...etapa, href: `/niveles/${nivel.id}/configurar/asignaturas` }
@@ -50,7 +56,7 @@ function NivelPrincipal({ nivel }: { nivel: ResumenNivel }) {
           {etapaActual !== 2 && <Link href={paso.href} className="mt-7 inline-block"><Button size="md">{paso.boton} <span aria-hidden="true">→</span></Button></Link>}
         </div>
         {etapaActual === 2 ? (
-          <div className="rounded-2xl border border-border bg-background/75 p-5 backdrop-blur-sm"><p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-2">Enlaces personales</p><p className="mt-3 text-sm leading-relaxed text-muted">Cada docente tendrá un acceso directo, sin contraseña y solo a sus asignaturas.</p><Link href={`/niveles/${nivel.id}`} className="mt-5 inline-block"><Button size="sm">Abrir enlaces docentes →</Button></Link></div>
+          <div className="rounded-2xl border border-border bg-background/75 p-5 backdrop-blur-sm"><div className="flex items-end justify-between gap-4"><div><p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-2">Voz del equipo</p><p className="mt-2 text-3xl font-semibold tracking-tight">{nivel.docentesQueRespondieron}<span className="text-base font-normal text-muted">/{nivel.docentesEsperados}</span></p></div><span className="text-xs font-medium text-proceso">{nivel.docentesEsperados - nivel.docentesQueRespondieron} pendientes</span></div><div className="mt-4 h-2 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-logrado" style={{ width: `${nivel.docentesEsperados > 0 ? Math.round((nivel.docentesQueRespondieron / nivel.docentesEsperados) * 100) : 0}%` }} /></div><p className="mt-3 text-sm leading-relaxed text-muted">Abre la lista para copiar o reenviar los accesos personales.</p><Link href={paso.href} className="mt-5 inline-block"><Button size="sm">{paso.boton} →</Button></Link></div>
         ) : (
           <div className="rounded-2xl border border-border bg-background/75 p-5 backdrop-blur-sm"><p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-2">En esta reunión</p>{nivel.evaluado ? <><p className="mt-3 text-3xl font-semibold tracking-tight">{criticas + enRiesgo}<span className="ml-1 text-base font-normal text-muted">por fortalecer</span></p><div className="mt-4 flex gap-5 text-sm"><span><b className="font-mono text-incipiente">{criticas}</b> crítico</span><span><b className="font-mono text-proceso">{enRiesgo}</b> en riesgo</span></div></> : <><p className="mt-3 text-3xl font-semibold tracking-tight">{nivel.docentesQueRespondieron} de {nivel.docentes}</p><p className="mt-1 text-sm text-muted">docentes han respondido</p></>}</div>
         )}

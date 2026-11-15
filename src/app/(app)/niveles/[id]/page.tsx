@@ -48,7 +48,7 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         select: {
           id: true,
           nombre: true,
-          asignaturas: { select: { asignatura: { select: { nombre: true } } } },
+          asignaturas: { select: { asignatura: { select: { nombre: true, _count: { select: { mapeos: true } } } } } },
         },
       },
       reuniones: {
@@ -76,18 +76,26 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         orderBy: { createdAt: "desc" },
       })
     : [];
-  const docentesQueRespondieron = new Set(
+  const respondieronIds = new Set(
     reunionActual?.evaluaciones.map((evaluacion) => evaluacion.docenteId) ?? []
-  ).size;
+  );
+  const docentesHabilitados = nivel.docentes.filter((docente) => docente.asignaturas.some((item) => item.asignatura._count.mapeos > 0));
+  const docentesHabilitadosIds = new Set(docentesHabilitados.map((docente) => docente.id));
+  const docentesEsperados = docentesHabilitados.length;
+  const docentesQueRespondieron = [...respondieronIds].filter((idDocente) => docentesHabilitadosIds.has(idDocente)).length;
   const esCierre = reunionActual?.fase === "CIERRE";
   const hayRespuestas = docentesQueRespondieron > 0;
   const hayActa = actas.length > 0;
-  const etapaActual = !hayRespuestas ? 2 : !hayActa ? 3 : 4;
+  const respuestasCompletas = docentesEsperados > 0 && docentesQueRespondieron >= docentesEsperados;
+  const respuestasPendientes = Math.max(0, docentesEsperados - docentesQueRespondieron);
+  const etapaActual = docentesEsperados === 0 ? 1 : !respuestasCompletas ? 2 : !hayActa ? 3 : 4;
   const enlacesDocentes = reunionActual
     ? nivel.docentes.map((docente) => ({
         id: docente.id,
         nombre: docente.nombre,
         asignaturas: docente.asignaturas.map((item) => item.asignatura.nombre),
+        respondio: respondieronIds.has(docente.id),
+        habilitado: docente.asignaturas.some((item) => item.asignatura._count.mapeos > 0),
         token: crearAccesoDocente({
           nivelId: nivel.id,
           docenteId: docente.id,
@@ -102,10 +110,11 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
       titulo: "Preparar",
       apoyo: "Nivel y equipo",
       href: `/niveles/${nivel.id}/configurar/asignaturas`,
+      accion: "Editar",
     },
-    { numero: 2, titulo: "Responder", apoyo: "Voz docente" },
-    { numero: 3, titulo: "Subir acta", apoyo: `Reunión ${reunionActual?.numero ?? ""}` },
-    { numero: 4, titulo: "Resultados", apoyo: "Análisis y acciones" },
+    { numero: 2, titulo: "Responder", apoyo: "Voz docente", href: `/niveles/${nivel.id}#respuestas-docentes`, accion: "Revisar" },
+    { numero: 3, titulo: "Subir acta", apoyo: `Reunión ${reunionActual?.numero ?? ""}`, href: `/niveles/${nivel.id}?revision=acta#cargar-acta`, accion: "Abrir" },
+    { numero: 4, titulo: "Resultados", apoyo: "Análisis y acciones", href: hayRespuestas && hayActa ? `/niveles/${nivel.id}/resultados` : `/niveles/${nivel.id}/resultados/vista-previa`, accion: "Ver" },
   ];
 
   return (
@@ -156,14 +165,14 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
           <div className="min-w-0">
             <p className={CLASE_ROTULO}>REUNIÓN ACTUAL</p>
             <p className="mt-1 truncate text-sm font-semibold">R{reunionActual?.numero} · {reunionActual ? FASE_LABEL[reunionActual.fase] : ""}</p>
-            <p className="mt-0.5 text-xs text-muted">{docentesQueRespondieron} de {plural(nivel.docentes.length, "docente", "docentes")} · {hayActa ? "acta lista" : "acta pendiente"}</p>
+            <p className="mt-0.5 text-xs text-muted">{docentesQueRespondieron} de {plural(docentesEsperados, "docente", "docentes")} con preguntas · {hayActa ? "acta lista" : "acta pendiente"}</p>
           </div>
           <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted">Cambiar reunión <i className="not-italic transition-transform group-open:rotate-180" aria-hidden="true">⌄</i></span>
         </summary>
         <div className="grid gap-2 border-t border-border p-4 sm:grid-cols-2 lg:grid-cols-4">
           {nivel.reuniones.map((r) => {
             const activa = r.numero === nivel.reunionActualNumero;
-            const respondieron = new Set(r.evaluaciones.map((evaluacion) => evaluacion.docenteId)).size;
+            const respondieron = [...new Set(r.evaluaciones.map((evaluacion) => evaluacion.docenteId))].filter((idDocente) => docentesHabilitadosIds.has(idDocente)).length;
             const tieneDatos = respondieron > 0;
             const tieneActa = r._count.actas > 0;
             const action = async () => {
@@ -182,7 +191,7 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
                 >
                   <span className="flex items-center justify-between"><b className="font-mono text-lg">R{r.numero}</b><i className={`h-2 w-2 rounded-full ${tieneActa ? "bg-logrado" : tieneDatos ? "bg-proceso" : "bg-border-strong"}`} /></span>
                   <span className="mt-1 block text-xs opacity-65">{FASE_LABEL[r.fase]}</span>
-                  <span className="mt-3 block text-[0.68rem] opacity-55">{tieneDatos ? `${respondieron}/${nivel.docentes.length} docentes` : "Sin respuestas"} · {tieneActa ? "Acta lista" : "Sin acta"}</span>
+                  <span className="mt-3 block text-[0.68rem] opacity-55">{tieneDatos ? `${respondieron}/${docentesEsperados} docentes` : "Sin respuestas"} · {tieneActa ? "Acta lista" : "Sin acta"}</span>
                 </button>
               </form>
             );
@@ -190,21 +199,28 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         </div>
       </details>
 
-      {!hayRespuestas && (
-        <section className="mb-5 rounded-[2rem] border border-border bg-surface p-6 shadow-[0_24px_70px_-52px_rgba(17,19,24,.42)] sm:p-9">
-          <Eyebrow>Paso 2 de 4</Eyebrow>
-          <h2 className="mt-3 text-3xl font-semibold tracking-[-.04em]">Envía el enlace al equipo docente</h2>
-          <p className="mt-3 max-w-xl text-base leading-relaxed text-muted">Cada persona recibe su acceso directo y responde únicamente las preguntas de sus asignaturas. Sin cuenta, correo ni contraseña.</p>
-          <div className="mt-7"><EnlaceDocentes nivelId={nivel.id} enlaces={enlacesDocentes} /></div>
-          <p className="mt-6 rounded-xl bg-surface-muted px-4 py-3 text-sm text-muted">Esperando respuestas · cuando llegue la primera, podrás incorporar el acta.</p>
-        </section>
-      )}
+      <details id="respuestas-docentes" open={!respuestasCompletas} className="group mb-5 scroll-mt-24 rounded-[2rem] border border-border bg-surface shadow-[0_24px_70px_-52px_rgba(17,19,24,.42)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 sm:px-9 sm:py-6">
+          <div className="min-w-0">
+            <Eyebrow>Paso 2 de 4</Eyebrow>
+            <h2 className="mt-2 text-2xl font-semibold tracking-[-.035em] sm:text-3xl">Respuestas docentes</h2>
+            <p className="mt-1 text-sm text-muted">
+              {docentesEsperados === 0 ? "Primero asigna una asignatura vinculada a competencias." : respuestasCompletas ? "Todo el equipo con preguntas respondió." : `${docentesQueRespondieron} de ${docentesEsperados} respondieron · faltan ${respuestasPendientes}.`}
+            </p>
+          </div>
+          <span className={`grid size-10 shrink-0 place-items-center rounded-full border transition-transform group-open:rotate-180 ${respuestasCompletas ? "border-logrado-line bg-logrado-tint text-logrado" : "border-proceso-line bg-proceso-tint text-proceso"}`} aria-hidden="true">⌄</span>
+        </summary>
+        <div className="border-t border-border px-6 py-6 sm:px-9 sm:py-8">
+          <p className="mb-5 max-w-2xl text-sm leading-relaxed text-muted">Cada persona recibe su acceso directo y responde únicamente lo que corresponde a sus asignaturas. Puedes volver aquí para reenviar cualquier enlace.</p>
+          <EnlaceDocentes nivelId={nivel.id} enlaces={enlacesDocentes} />
+        </div>
+      </details>
 
       {!hayActa && reunionActual && (hayRespuestas || revisarActa) && (
         <section id="cargar-acta" className="mb-5 scroll-mt-24 rounded-[2rem] border border-border bg-surface p-6 shadow-[0_24px_70px_-52px_rgba(17,19,24,.42)] sm:p-9">
           <Eyebrow>Paso 3 de 4</Eyebrow>
           <h2 className="mt-3 text-3xl font-semibold tracking-[-.04em]">Sube el acta de la reunión</h2>
-          <p className="mt-3 max-w-xl text-base leading-relaxed text-muted">{hayRespuestas ? `${docentesQueRespondieron === 1 ? "Ya respondió" : "Ya respondieron"} ${docentesQueRespondieron} de ${plural(nivel.docentes.length, "docente", "docentes")}. Ahora agrega el acta para completar la evidencia de esta reunión.` : "Puedes revisar o utilizar la carga desde ahora. Los resultados reales se habilitarán cuando también exista al menos una respuesta docente."}</p>
+          <p className="mt-3 max-w-xl text-base leading-relaxed text-muted">{hayRespuestas ? `${docentesQueRespondieron === 1 ? "Ya respondió" : "Ya respondieron"} ${docentesQueRespondieron} de ${plural(docentesEsperados, "docente con preguntas", "docentes con preguntas")}. Ahora agrega el acta para completar la evidencia de esta reunión.` : "Puedes revisar o utilizar la carga desde ahora. Los resultados reales se habilitarán cuando también exista al menos una respuesta docente."}</p>
           <form action={subirActaCoordinador.bind(null, nivel.id, reunionActual.id)} className="mt-7 flex flex-col gap-4 rounded-2xl border border-dashed border-border-strong bg-surface-muted p-5 sm:flex-row sm:items-center">
             <input type="file" name="archivo" accept=".pdf,.txt,.png,.jpg,.jpeg,.webp" required className="min-w-0 flex-1 text-[0.8125rem] text-muted file:mr-3 file:rounded-full file:border file:border-border-strong file:bg-surface file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-foreground" />
             <Button type="submit">Subir acta de R{reunionActual.numero}</Button>
@@ -215,12 +231,12 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
       {hayRespuestas && hayActa && (
         <section className="product-hero mb-5">
           <div className="relative z-10">
-            <p className="font-mono text-xs tracking-[.14em] text-white/45">PASO 4 DE 4 · TODO LISTO</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-.04em] sm:text-4xl">Ya puedes conocer cómo está el nivel</h2>
-            <p className="mt-3 max-w-2xl text-base leading-relaxed text-white/55">El análisis cruza las respuestas docentes con el acta de la reunión para mostrar fortalezas, brechas y acciones recomendadas.</p>
+            <p className="font-mono text-xs tracking-[.14em] text-white/45">PASO 4 DE 4 · {respuestasCompletas ? "EVIDENCIA COMPLETA" : "ANÁLISIS PRELIMINAR"}</p>
+            <h2 className="mt-3 text-3xl font-semibold tracking-[-.04em] sm:text-4xl">{respuestasCompletas ? "Ya puedes conocer cómo está el nivel" : "Ya puedes revisar una primera lectura"}</h2>
+            <p className="mt-3 max-w-2xl text-base leading-relaxed text-white/55">{respuestasCompletas ? "El análisis cruza las respuestas docentes con el acta de la reunión para mostrar fortalezas, brechas y acciones recomendadas." : `El acta ya está incorporada, pero todavía faltan ${respuestasPendientes} respuestas. El resultado se actualizará automáticamente cuando lleguen.`}</p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href={`/niveles/${nivel.id}/resultados`}><Button className="!bg-white !text-[#111318] hover:!bg-white/90">{esCierre ? "Ver cierre del período" : "Ver resultados"}</Button></Link>
-              <Link href={`/niveles/${nivel.id}/configurar/asignaturas`}><Button variant="secondary" className="!border-white/20 !bg-white/8 !text-white">Revisar configuración</Button></Link>
+              <Link href={respuestasCompletas ? `/niveles/${nivel.id}/configurar/asignaturas` : `/niveles/${nivel.id}#respuestas-docentes`}><Button variant="secondary" className="!border-white/20 !bg-white/8 !text-white">{respuestasCompletas ? "Revisar configuración" : "Revisar respuestas"}</Button></Link>
             </div>
             <p className="mt-6 text-xs text-white/40">Acta incorporada: {actas[0]?.nombreArchivo}</p>
           </div>

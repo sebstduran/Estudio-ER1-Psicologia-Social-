@@ -164,7 +164,7 @@ export default async function EvaluarPage({
       asignaturas: { orderBy: { nombre: "asc" } },
       docentes: {
         orderBy: { nombre: "asc" },
-        include: { asignaturas: { include: { asignatura: true } } },
+        include: { asignaturas: { include: { asignatura: { include: { mapeos: { select: { competenciaId: true } } } } } } },
       },
       reuniones: { orderBy: { numero: "asc" } },
     },
@@ -189,7 +189,7 @@ export default async function EvaluarPage({
   // La lista de nombres solo es una vista de coordinación. Quien recibe un
   // enlace personal entra directamente a sus asignaturas y no ve al equipo.
   if (!docente) {
-    if (!session?.user) {
+    if (session?.user?.id !== nivel.coordinadorId) {
       return (
         <MarcoDocente nivel={nivel.nombre} ciclo={CICLO_LABEL[nivel.cicloTipo]} trimestre={nivel.trimestre} reunion={reunionTexto} step={1}>
           <Card className="animate-fade-in !rounded-[2rem] !p-7 sm:!p-9">
@@ -237,38 +237,47 @@ export default async function EvaluarPage({
   }
 
   // ── Paso 2: elegir asignatura ──────────────────────────────────
+  const asignaturasDelDocente = docente.asignaturas.map((item) => item.asignatura)
+    .filter((item) => item.mapeos.length > 0);
+  const respuestasGuardadas = reunionActual && (!asignaturaId || guardado)
+    ? await prisma.evaluacion.findMany({
+        where: { reunionId: reunionActual.id, docenteId: docente.id },
+        select: { asignaturaId: true, competenciaId: true },
+        distinct: ["asignaturaId", "competenciaId"],
+      })
+    : [];
+  const clavesGuardadas = new Set(respuestasGuardadas.map(({ asignaturaId, competenciaId }) => `${asignaturaId}:${competenciaId}`));
+  const respondida = (item: (typeof asignaturasDelDocente)[number]) =>
+    item.mapeos.every(({ competenciaId }) => clavesGuardadas.has(`${item.id}:${competenciaId}`));
   const asignatura = asignaturaId
-    ? nivel.asignaturas.find(
-        (a) =>
-          a.id === asignaturaId && docente.asignaturas.some((item) => item.asignaturaId === a.id)
-      )
-    : undefined;
+    ? asignaturasDelDocente.find((item) => item.id === asignaturaId)
+    : !guardado && asignaturasDelDocente.length === 1 ? asignaturasDelDocente[0] : undefined;
 
   if (!asignatura) {
-    const asignaturasDelDocente = docente.asignaturas.map((item) => item.asignatura);
+    const faltan = asignaturasDelDocente.filter((item) => !respondida(item)).length;
 
     return (
       <MarcoDocente nivel={nivel.nombre} ciclo={CICLO_LABEL[nivel.cicloTipo]} trimestre={nivel.trimestre} reunion={reunionTexto} step={2}>
         <Card className="animate-fade-in !rounded-[2rem] !p-7 sm:!p-9">
           <p className="font-mono text-[.64rem] font-medium uppercase tracking-[.14em] text-ua">PASO 2 · TU ASIGNATURA</p>
-          <h2 className="mt-2 text-2xl font-semibold tracking-tight">Hola, {docente.nombre}</h2>
-          <p className="mb-5 mt-2 text-sm text-muted">Elige la asignatura que vas a evaluar.</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight">{guardado && faltan === 0 ? "Terminaste. ¡Gracias!" : `Hola, ${docente.nombre}`}</h2>
+          {!guardado && asignaturasDelDocente.length > 0 && <p className="mb-5 mt-2 text-sm text-muted">Elige la asignatura que vas a evaluar.</p>}
 
         <ErrorBanner error={error} />
         {guardado && (
-          <p className="mb-4 rounded-xl border border-logrado/30 bg-logrado-tint px-4 py-2.5 text-sm text-logrado">
-            Evaluación guardada. Puedes evaluar otra asignatura si dictas más de una.
+          <p role="status" className="mb-4 mt-4 rounded-xl border border-logrado/30 bg-logrado-tint px-4 py-2.5 text-sm text-logrado">
+            {faltan === 0 ? "Tu evaluación quedó guardada. Ya puedes cerrar esta página." : `Evaluación guardada. ${faltan === 1 ? "Te queda una asignatura por responder." : `Te quedan ${faltan} asignaturas por responder.`}`}
           </p>
         )}
 
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          {asignaturasDelDocente.map((a) => (
+          {asignaturasDelDocente.toSorted((a, b) => Number(respondida(a)) - Number(respondida(b))).map((a) => (
             <Link
               key={a.id}
               href={`${rutaDocente}&asignatura=${a.id}`}
             >
               <Card interactive className="group !p-5 text-sm font-medium">
-                <span className="flex items-center justify-between gap-4">{a.nombre}<span className="text-lg text-ua transition-transform group-hover:translate-x-1">→</span></span>
+                <span className="flex items-center justify-between gap-4">{a.nombre}<span className="text-xs text-ua">{respondida(a) ? "Editar respuesta" : "Responder →"}</span></span>
               </Card>
             </Link>
           ))}
@@ -329,7 +338,7 @@ export default async function EvaluarPage({
           <p className="mt-1 text-base font-semibold">{asignatura.nombre}</p>
           <p className="mt-1 text-xs text-muted">{competenciasTributadas.length} {competenciasTributadas.length === 1 ? "decisión breve" : "decisiones breves"} · una competencia a la vez</p>
         </div>
-        {docente.asignaturas.length > 1 && (
+        {asignaturasDelDocente.length > 1 && (
           <Link
             href={rutaDocente}
             className="shrink-0 rounded-full border border-border bg-surface px-3.5 py-2 text-xs font-medium text-muted transition-colors hover:border-border-strong hover:text-foreground"

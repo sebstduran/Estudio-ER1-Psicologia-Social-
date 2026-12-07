@@ -3,7 +3,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireCoordinador } from "@/lib/require-coordinador";
 import { Button, CLASE_ROTULO, Eyebrow } from "@/components/ui";
-import { RutaProgreso } from "@/components/ruta-progreso";
+import { avanceDocente, coberturaReunion, indexarRespuestas } from "@/lib/avance-reunion";
 import { actualizarReunionActual } from "@/lib/actions/niveles";
 import { subirActaCoordinador } from "@/lib/actions/actas";
 import { EnlaceDocentes } from "./enlace-docentes";
@@ -34,7 +34,7 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
   const sp = await searchParams;
   const aviso = typeof sp.error === "string" ? sp.error : undefined;
   const actaSubida = sp.acta === "1";
-  const revisarActa = sp.revision === "acta";
+  const revisarRespuestas = sp.ver === "respuestas";
 
   const user = await requireCoordinador();
 
@@ -48,14 +48,14 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         select: {
           id: true,
           nombre: true,
-          asignaturas: { select: { asignatura: { select: { nombre: true, _count: { select: { mapeos: true } } } } } },
+          asignaturas: { select: { asignaturaId: true, asignatura: { select: { nombre: true, mapeos: { select: { competenciaId: true } } } } } },
         },
       },
       reuniones: {
         orderBy: { numero: "asc" },
         include: {
-          evaluaciones: { select: { docenteId: true } },
-          _count: { select: { evaluaciones: true, actas: true, informes: true } },
+          evaluaciones: { select: { docenteId: true, asignaturaId: true, competenciaId: true } },
+          _count: { select: { actas: true } },
         },
       },
     },
@@ -76,26 +76,33 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         orderBy: { createdAt: "desc" },
       })
     : [];
-  const respondieronIds = new Set(
-    reunionActual?.evaluaciones.map((evaluacion) => evaluacion.docenteId) ?? []
-  );
-  const docentesHabilitados = nivel.docentes.filter((docente) => docente.asignaturas.some((item) => item.asignatura._count.mapeos > 0));
-  const docentesHabilitadosIds = new Set(docentesHabilitados.map((docente) => docente.id));
-  const docentesEsperados = docentesHabilitados.length;
-  const docentesQueRespondieron = [...respondieronIds].filter((idDocente) => docentesHabilitadosIds.has(idDocente)).length;
+  const avanceDe = (evaluaciones: NonNullable<typeof reunionActual>["evaluaciones"]) => {
+    const respuestas = indexarRespuestas(evaluaciones);
+    return nivel.docentes.map((docente) => ({
+      docente,
+      ...avanceDocente(docente.asignaturas.map(({ asignaturaId, asignatura }) => ({
+        asignaturaId,
+        competenciaIds: asignatura.mapeos.map(({ competenciaId }) => competenciaId),
+      })), respuestas.get(docente.id)),
+    }));
+  };
+  const participacion = avanceDe(reunionActual?.evaluaciones ?? []);
+  const { esperados: docentesEsperados, completos: docentesQueRespondieron } = coberturaReunion(participacion);
   const esCierre = reunionActual?.fase === "CIERRE";
-  const hayRespuestas = docentesQueRespondieron > 0;
+  const hayRespuestas = Boolean(reunionActual?.evaluaciones.length);
   const hayActa = actas.length > 0;
   const respuestasCompletas = docentesEsperados > 0 && docentesQueRespondieron >= docentesEsperados;
   const respuestasPendientes = Math.max(0, docentesEsperados - docentesQueRespondieron);
-  const etapaActual = docentesEsperados === 0 ? 1 : !respuestasCompletas ? 2 : !hayActa ? 3 : 4;
+  const resultadosDisponibles = hayRespuestas && hayActa;
+  const abrirRespuestas = revisarRespuestas || (!hayRespuestas && docentesEsperados > 0);
   const enlacesDocentes = reunionActual
-    ? nivel.docentes.map((docente) => ({
+    ? participacion.map(({ docente, esperadas, respondidas, completo }) => ({
         id: docente.id,
         nombre: docente.nombre,
         asignaturas: docente.asignaturas.map((item) => item.asignatura.nombre),
-        respondio: respondieronIds.has(docente.id),
-        habilitado: docente.asignaturas.some((item) => item.asignatura._count.mapeos > 0),
+        respondio: completo,
+        parcial: !completo && respondidas > 0,
+        habilitado: esperadas > 0,
         token: crearAccesoDocente({
           nivelId: nivel.id,
           docenteId: docente.id,
@@ -104,18 +111,15 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
       }))
     : [];
 
-  const etapas = [
-    {
-      numero: 1,
-      titulo: "Preparar",
-      apoyo: "Nivel y equipo",
-      href: `/niveles/${nivel.id}/configurar/asignaturas`,
-      accion: "Editar",
-    },
-    { numero: 2, titulo: "Responder", apoyo: "Voz docente", href: `/niveles/${nivel.id}#respuestas-docentes`, accion: "Revisar" },
-    { numero: 3, titulo: "Subir acta", apoyo: `Reunión ${reunionActual?.numero ?? ""}`, href: `/niveles/${nivel.id}?revision=acta#cargar-acta`, accion: "Abrir" },
-    { numero: 4, titulo: "Resultados", apoyo: "Análisis y acciones", href: hayRespuestas && hayActa ? `/niveles/${nivel.id}/resultados` : `/niveles/${nivel.id}/resultados/vista-previa`, accion: "Ver" },
-  ];
+  const ruta = `/niveles/${nivel.id}`;
+  const enlaceRespuestas = `${ruta}?ver=respuestas#respuestas-docentes`;
+  const proximoPaso = resultadosDisponibles
+    ? { titulo: esCierre ? "Revisa el cierre del período" : "Revisa los resultados", enlace: `${ruta}/resultados`, boton: esCierre ? "Ver cierre del período" : "Ver resultados" }
+    : docentesEsperados === 0
+      ? { titulo: "Asigna las asignaturas al equipo", enlace: `${ruta}/configurar/docentes`, boton: "Editar equipo" }
+      : hayRespuestas
+        ? { titulo: "Sube el acta de la reunión", enlace: "#cargar-acta", boton: "Subir acta" }
+        : { titulo: "Comparte los enlaces docentes", enlace: enlaceRespuestas, boton: "Copiar enlaces" };
 
   return (
     <div className="product-page !max-w-6xl">
@@ -142,38 +146,32 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         </p>
       )}
 
-      <RutaProgreso etapas={etapas} actual={etapaActual} className="mb-4" />
-
-      <section className="mb-5 flex flex-col gap-4 rounded-[1.35rem] border border-logrado-line/70 bg-logrado-tint/65 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div className="flex items-start gap-3.5">
-          <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-logrado text-sm font-semibold text-white" aria-hidden="true">✓</span>
-          <div>
-            <p className={CLASE_ROTULO}>PREPARACIÓN LISTA</p>
-            <p className="mt-1 text-sm font-medium text-foreground">Puedes volver a cambiar asignaturas, docentes o su relación con las competencias.</p>
-            {hayRespuestas && (
-              <p className="mt-1 text-xs leading-relaxed text-muted">Ya hay respuestas guardadas. Revisa con cuidado antes de eliminar una persona o asignatura.</p>
-            )}
-          </div>
+      <section className="mb-5 rounded-[2rem] border border-border bg-surface p-6 sm:p-8" aria-labelledby="siguiente-paso">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div><Eyebrow>Siguiente paso</Eyebrow><h2 id="siguiente-paso" className="mt-2 text-3xl font-semibold tracking-tight">{proximoPaso.titulo}</h2></div>
+          <Link href={proximoPaso.enlace}><Button>{proximoPaso.boton} →</Button></Link>
         </div>
-        <Link href={`/niveles/${nivel.id}/configurar/asignaturas`} className="shrink-0">
-          <Button variant="secondary" size="sm">Editar nivel y equipo <span aria-hidden="true">→</span></Button>
-        </Link>
+        <ul className="mt-5 grid gap-2 border-t border-border pt-4 text-sm sm:grid-cols-3">
+          <li><Link href={enlaceRespuestas} className="font-medium text-ua">Enlaces docentes</Link><p className="mt-1 text-xs text-muted">{docentesQueRespondieron} de {docentesEsperados} completaron</p></li>
+          <li><a href="#cargar-acta" className="font-medium text-ua">Acta de la reunión</a><p className="mt-1 text-xs text-muted">{hayActa ? "Acta subida" : "Por subir"}</p></li>
+          <li><p className="font-medium">Resultados</p><p className="mt-1 text-xs text-muted">{resultadosDisponibles ? (respuestasCompletas ? "Disponibles" : "Preliminares") : hayActa ? "Esperando respuestas" : hayRespuestas ? "Falta el acta" : "Requieren acta y respuestas"}</p></li>
+        </ul>
+        <Link className="mt-4 inline-block text-xs font-medium text-muted underline underline-offset-4" href={`${ruta}/configurar/asignaturas`}>Editar nivel y equipo</Link>
       </section>
 
-      <details className="group mb-5 rounded-[1.35rem] border border-border bg-surface/72 backdrop-blur-xl">
+      <details id="reuniones" open={sp.ver === "reuniones"} className="group mb-5 scroll-mt-24 rounded-[1.35rem] border border-border bg-surface/72 backdrop-blur-xl">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 sm:px-6">
           <div className="min-w-0">
             <p className={CLASE_ROTULO}>REUNIÓN ACTUAL</p>
             <p className="mt-1 truncate text-sm font-semibold">R{reunionActual?.numero} · {reunionActual ? FASE_LABEL[reunionActual.fase] : ""}</p>
-            <p className="mt-0.5 text-xs text-muted">{docentesQueRespondieron} de {plural(docentesEsperados, "docente", "docentes")} con preguntas · {hayActa ? "acta lista" : "acta pendiente"}</p>
           </div>
           <span className="flex shrink-0 items-center gap-2 text-xs font-medium text-muted">Cambiar reunión <i className="not-italic transition-transform group-open:rotate-180" aria-hidden="true">⌄</i></span>
         </summary>
         <div className="grid gap-2 border-t border-border p-4 sm:grid-cols-2 lg:grid-cols-4">
           {nivel.reuniones.map((r) => {
             const activa = r.numero === nivel.reunionActualNumero;
-            const respondieron = [...new Set(r.evaluaciones.map((evaluacion) => evaluacion.docenteId))].filter((idDocente) => docentesHabilitadosIds.has(idDocente)).length;
-            const tieneDatos = respondieron > 0;
+            const respondieron = coberturaReunion(avanceDe(r.evaluaciones)).completos;
+            const tieneDatos = r.evaluaciones.length > 0;
             const tieneActa = r._count.actas > 0;
             const action = async () => {
               "use server";
@@ -199,11 +197,10 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
         </div>
       </details>
 
-      <details id="respuestas-docentes" open={!respuestasCompletas} className="group mb-5 scroll-mt-24 rounded-[2rem] border border-border bg-surface shadow-[0_24px_70px_-52px_rgba(17,19,24,.42)]">
+      <details key={String(abrirRespuestas)} id="respuestas-docentes" open={abrirRespuestas} className="group mb-5 scroll-mt-24 rounded-[2rem] border border-border bg-surface shadow-[0_24px_70px_-52px_rgba(17,19,24,.42)]">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 sm:px-9 sm:py-6">
           <div className="min-w-0">
-            <Eyebrow>Paso 2 de 4</Eyebrow>
-            <h2 className="mt-2 text-2xl font-semibold tracking-[-.035em] sm:text-3xl">Respuestas docentes</h2>
+            <h2 className="text-2xl font-semibold tracking-[-.035em]">Enlaces y respuestas</h2>
             <p className="mt-1 text-sm text-muted">
               {docentesEsperados === 0 ? "Primero asigna una asignatura vinculada a competencias." : respuestasCompletas ? "Todo el equipo con preguntas respondió." : `${docentesQueRespondieron} de ${docentesEsperados} respondieron · faltan ${respuestasPendientes}.`}
             </p>
@@ -211,35 +208,19 @@ export default async function NivelPage({ params, searchParams }: PageProps<"/ni
           <span className={`grid size-10 shrink-0 place-items-center rounded-full border transition-transform group-open:rotate-180 ${respuestasCompletas ? "border-logrado-line bg-logrado-tint text-logrado" : "border-proceso-line bg-proceso-tint text-proceso"}`} aria-hidden="true">⌄</span>
         </summary>
         <div className="border-t border-border px-6 py-6 sm:px-9 sm:py-8">
-          <p className="mb-5 max-w-2xl text-sm leading-relaxed text-muted">Cada persona recibe su acceso directo y responde únicamente lo que corresponde a sus asignaturas. Puedes volver aquí para reenviar cualquier enlace.</p>
           <EnlaceDocentes nivelId={nivel.id} enlaces={enlacesDocentes} />
         </div>
       </details>
 
-      {!hayActa && reunionActual && (hayRespuestas || revisarActa) && (
+      {reunionActual && (
         <section id="cargar-acta" className="mb-5 scroll-mt-24 rounded-[2rem] border border-border bg-surface p-6 shadow-[0_24px_70px_-52px_rgba(17,19,24,.42)] sm:p-9">
-          <Eyebrow>Paso 3 de 4</Eyebrow>
-          <h2 className="mt-3 text-3xl font-semibold tracking-[-.04em]">Sube el acta de la reunión</h2>
-          <p className="mt-3 max-w-xl text-base leading-relaxed text-muted">{hayRespuestas ? `${docentesQueRespondieron === 1 ? "Ya respondió" : "Ya respondieron"} ${docentesQueRespondieron} de ${plural(docentesEsperados, "docente con preguntas", "docentes con preguntas")}. Ahora agrega el acta para completar la evidencia de esta reunión.` : "Puedes revisar o utilizar la carga desde ahora. Los resultados reales se habilitarán cuando también exista al menos una respuesta docente."}</p>
-          <form action={subirActaCoordinador.bind(null, nivel.id, reunionActual.id)} className="mt-7 flex flex-col gap-4 rounded-2xl border border-dashed border-border-strong bg-surface-muted p-5 sm:flex-row sm:items-center">
-            <input type="file" name="archivo" accept=".pdf,.txt,.png,.jpg,.jpeg,.webp" required className="min-w-0 flex-1 text-[0.8125rem] text-muted file:mr-3 file:rounded-full file:border file:border-border-strong file:bg-surface file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-foreground" />
+          <h2 className="text-2xl font-semibold tracking-[-.04em]">Acta de la reunión {reunionActual.numero}</h2>
+          {hayActa ? <p className="mt-2 break-words text-sm text-muted">Acta subida: {actas[0].nombreArchivo}</p> : <>
+          <p className="mt-2 text-sm text-muted">Puedes subirla mientras el equipo responde.</p>
+          <form action={subirActaCoordinador.bind(null, nivel.id, reunionActual.id)} className="mt-4 flex flex-col gap-4 rounded-2xl border border-dashed border-border-strong bg-surface-muted p-4 sm:flex-row sm:items-center">
+            <input aria-label="Archivo del acta" type="file" name="archivo" accept=".pdf,.txt,.png,.jpg,.jpeg,.webp" required className="min-w-0 flex-1 text-[0.8125rem] text-muted file:mr-3 file:rounded-full file:border file:border-border-strong file:bg-surface file:px-3.5 file:py-2 file:text-xs file:font-medium file:text-foreground" />
             <Button type="submit">Subir acta de R{reunionActual.numero}</Button>
-          </form>
-        </section>
-      )}
-
-      {hayRespuestas && hayActa && (
-        <section className="product-hero mb-5">
-          <div className="relative z-10">
-            <p className="font-mono text-xs tracking-[.14em] text-white/45">PASO 4 DE 4 · {respuestasCompletas ? "EVIDENCIA COMPLETA" : "ANÁLISIS PRELIMINAR"}</p>
-            <h2 className="mt-3 text-3xl font-semibold tracking-[-.04em] sm:text-4xl">{respuestasCompletas ? "Ya puedes conocer cómo está el nivel" : "Ya puedes revisar una primera lectura"}</h2>
-            <p className="mt-3 max-w-2xl text-base leading-relaxed text-white/55">{respuestasCompletas ? "El análisis cruza las respuestas docentes con el acta de la reunión para mostrar fortalezas, brechas y acciones recomendadas." : `El acta ya está incorporada, pero todavía faltan ${respuestasPendientes} respuestas. El resultado se actualizará automáticamente cuando lleguen.`}</p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Link href={`/niveles/${nivel.id}/resultados`}><Button className="!bg-white !text-[#111318] hover:!bg-white/90">{esCierre ? "Ver cierre del período" : "Ver resultados"}</Button></Link>
-              <Link href={respuestasCompletas ? `/niveles/${nivel.id}/configurar/asignaturas` : `/niveles/${nivel.id}#respuestas-docentes`}><Button variant="secondary" className="!border-white/20 !bg-white/8 !text-white">{respuestasCompletas ? "Revisar configuración" : "Revisar respuestas"}</Button></Link>
-            </div>
-            <p className="mt-6 text-xs text-white/40">Acta incorporada: {actas[0]?.nombreArchivo}</p>
-          </div>
+          </form></>}
         </section>
       )}
 

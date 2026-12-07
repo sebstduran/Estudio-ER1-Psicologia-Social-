@@ -48,7 +48,7 @@ const TEXTO: Record<PasoId, { titulo: string; ayuda: string; pendiente: string }
   },
   vinculos: {
     titulo: "Revisa el cruce automático",
-    ayuda: "Las competencias se cargan desde los programas oficiales. Solo abre una asignatura si necesitas corregir una excepción.",
+    ayuda: "Revisa las asignaturas pendientes. Las demás ya tienen una propuesta según su programa.",
     pendiente: "Marca al menos un vínculo para terminar.",
   },
 };
@@ -88,9 +88,10 @@ export default async function ConfigurarPasoPage({
   const programasEncontrados = nivel.asignaturas.filter((asignatura) =>
     tributacionDePrograma(asignatura.nombre)
   ).length;
-  const asignaturasParaRevisar = nivel.asignaturas.filter(
-    (asignatura) => !tributacionDePrograma(asignatura.nombre) && asignatura.mapeos.length === 0
-  ).length;
+  const pendientes = new Set(nivel.asignaturas.filter(
+    (asignatura) => asignatura.mapeos.length === 0 && !tributacionDePrograma(asignatura.nombre)?.soloGenericas
+  ).map((asignatura) => asignatura.id));
+  const asignaturasParaRevisar = pendientes.size;
 
   const resuelto: Record<PasoId, boolean> = {
     competencias: nivel.competencias.length > 0,
@@ -300,7 +301,7 @@ export default async function ConfigurarPasoPage({
                 </span>
               </div>
 
-              {nivel.asignaturas.map((a) => {
+              {nivel.asignaturas.toSorted((a, b) => Number(pendientes.has(b.id)) - Number(pendientes.has(a.id))).map((a) => {
                 const guardar = guardarCompetenciasDeAsignatura.bind(null, nivel.id, a.id);
                 const tipoDe = (cid: string) => mapeoPorPar.get(`${a.id}:${cid}`) ?? "NADA";
                 const competenciasMarcadas = nivel.competencias.filter((c) => tipoDe(c.id) !== "NADA");
@@ -314,7 +315,9 @@ export default async function ConfigurarPasoPage({
                         : tipoDe(competencia.id) === "NADA";
                     })
                   : false;
-                const estado = programa?.soloGenericas
+                const estado = pendientes.has(a.id)
+                  ? "Revisar"
+                  : programa?.soloGenericas
                   ? "Programa revisado"
                   : coincideConPrograma
                     ? "Listo"
@@ -323,12 +326,11 @@ export default async function ConfigurarPasoPage({
                       : competenciasMarcadas.length > 0
                         ? "Definida por el equipo"
                         : "Revisar";
-                const estadoListo = Boolean(programa) || competenciasMarcadas.length > 0;
+                const estadoListo = !pendientes.has(a.id);
 
                 return (
                   <details
                     key={a.id}
-                    open={!programa && competenciasMarcadas.length === 0}
                     className="group overflow-hidden rounded-2xl border border-border bg-surface open:shadow-[0_22px_55px_-42px_rgba(17,19,24,.45)]"
                   >
                     <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 transition-colors marker:content-none hover:bg-surface-muted/45 sm:px-6">
@@ -380,7 +382,7 @@ export default async function ConfigurarPasoPage({
                             programa && linea && programa.lineas.includes(linea)
                           );
                           const seleccionada = actual !== "NADA";
-                          const valorAlGuardar = declaradaPorPrograma || !programa
+                          const valorAlGuardar = actual !== "NADA" ? actual : declaradaPorPrograma || !programa
                             ? "DIRECTA"
                             : "TRANSVERSAL";
                           return (

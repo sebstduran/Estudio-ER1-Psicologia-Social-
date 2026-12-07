@@ -500,8 +500,8 @@ export default async function ResultadosPage({
   if (!d) notFound();
 
   const [acuerdos, informe, totalActas] = await Promise.all([
-    acuerdosDelNivel(id, d.reunionActual?.id ?? null),
-    d.reunionActual ? informeVigente(id, d.reunionActual.id) : Promise.resolve(null),
+    acuerdosDelNivel(id, d.reunionActual),
+    informeVigente(d),
     d.reunionActual
       ? prisma.acta.count({ where: { reunionId: d.reunionActual.id } })
       : Promise.resolve(0),
@@ -513,7 +513,7 @@ export default async function ResultadosPage({
       : "Sube el acta de la reunión para habilitar los resultados.";
     redirect(`/niveles/${id}?error=${encodeURIComponent(mensaje)}`);
   }
-  const contenido = informe?.estado === "LISTO" ? (informe.contenido as TipoInforme) : null;
+  const contenido = informe?.estado === "LISTO" && informe.vigente ? (informe.contenido as TipoInforme) : null;
 
   const conDatos = d.competencias.filter((c) => c.severidad !== "SIN_DATOS");
   const atencion = conDatos.filter((c) => c.severidad !== "CONSOLIDADO");
@@ -529,7 +529,7 @@ export default async function ResultadosPage({
         <div>
           <Eyebrow className="!text-white/45">Diagnóstico del nivel</Eyebrow>
           <h1 className="relative mt-3 text-4xl font-semibold tracking-[-.05em] sm:text-5xl">
-            Qué fortalecer
+            {d.reunionActual?.fase === "CIERRE" ? (d.nivel.modalidad === "DIURNO" ? "Cierre del semestre" : "Cierre del trimestre") : "Resultados de la reunión"}
           </h1>
           <p className="relative mt-3 text-sm text-white/55">
             {d.nivel.nombre}
@@ -566,10 +566,9 @@ export default async function ResultadosPage({
         <section className="mb-6 flex flex-col gap-4 rounded-2xl border border-proceso-line bg-proceso-tint/55 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="font-mono text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-proceso">RESULTADO PRELIMINAR</p>
-            <p className="mt-1 text-sm font-medium">Faltan {docentesPendientes.length} {docentesPendientes.length === 1 ? "respuesta" : "respuestas"}: {docentesPendientes.map((p) => p.nombre).join(", ")}.</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">Los gráficos y las recomendaciones se actualizarán automáticamente cuando respondan.</p>
+            <p className="mt-1 text-sm font-medium">{docentesCompletos.length} de {docentesHabilitados.length} docentes completaron todas sus preguntas.</p>
           </div>
-          <Link href={`/niveles/${id}#respuestas-docentes`} className="shrink-0"><Button variant="secondary" size="sm">Revisar accesos</Button></Link>
+          <Link href={`/niveles/${id}?ver=respuestas#respuestas-docentes`} className="shrink-0"><Button variant="secondary" size="sm">Revisar accesos</Button></Link>
         </section>
       )}
 
@@ -607,7 +606,15 @@ export default async function ResultadosPage({
           {/* Lo que el coordinador necesita ver primero: qué va bien, qué falta,
               y cuánto falta. El mapa de evidencias queda debajo, para quien
               quiera entrar al detalle indicador por indicador. */}
-          <ResumenSimple competencias={d.competencias} />
+          <ResumenSimple
+            competencias={d.competencias}
+            comparar={d.reunionActual?.fase !== "BASE"}
+            acciones={Object.fromEntries(contenido?.competencias.map((c) => [c.codigo, c.accionesParaEstudiantes[0]?.accion ?? c.decisionEpg.decision]) ?? [])}
+          />
+          <div className="mb-6 flex flex-wrap gap-2">
+            <Link href={`/niveles/${id}/resultados?vista=decisiones#recomendaciones`}><Button>Ver qué hacer →</Button></Link>
+            <Link href={`/niveles/${id}/resultados?vista=decisiones#acuerdos`}><Button variant="secondary">Registrar un acuerdo</Button></Link>
+          </div>
 
           {/* El mapa de evidencias sigue completo, pero plegado: es la pieza que
               permite ver QUÉ evidencia concreta falla, no sólo qué competencia.
@@ -694,13 +701,10 @@ export default async function ResultadosPage({
               <Card className="flex flex-col gap-4">
                 <div>
                   <h2 className="text-xl font-medium">
-                    Pídele a la IA que proponga qué hacer
+                    {informe?.estado === "LISTO" && !informe.vigente ? "Actualiza las recomendaciones" : "Genera recomendaciones para el equipo"}
                   </h2>
                   <p className="mt-2 max-w-prose text-sm leading-relaxed text-muted">
-                    Cruza el juicio de tus docentes, los comentarios que dejaron y el marco de
-                    la EPG para proponerte, competencia por competencia, qué decisión activar y
-                    qué hacer en cada asignatura para que las y los estudiantes alcancen el
-                    estándar del nivel.
+                    {informe?.estado === "LISTO" && !informe.vigente ? "La evidencia cambió desde el último análisis. Genera una lectura de esta reunión con los datos actuales." : "Combina el acta y las respuestas para proponer actividades concretas y explicar por qué podrían ayudar."}
                   </p>
                 </div>
                 {hayActa ? (
@@ -745,6 +749,7 @@ export default async function ResultadosPage({
                 compacto={acuerdos.deEstaReunion.length > 0}
               />
             </div>
+            {d.reunionActual?.fase !== "CIERRE" && acuerdos.deEstaReunion.length > 0 && <Link href={`/niveles/${id}?ver=reuniones#reuniones`} className="mt-5 inline-block text-sm font-medium text-ua underline underline-offset-4">Ir a las reuniones del período →</Link>}
           </section>
 
           {/* Evidencia */}

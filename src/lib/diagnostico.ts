@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { avanceDocente, hayDisensoEntreDocentes, indexarRespuestas } from "./avance-reunion";
 
 export type ConteoLogro = {
   LOGRADO: number;
@@ -71,8 +72,52 @@ export function scoreDe(c: ConteoLogro): number | null {
 export function clasificar(score: number | null): Severidad {
   if (score === null) return "SIN_DATOS";
   if (score < 40) return "CRITICO";
-  if (score < 70) return "EN_RIESGO";
+  if (score < META_CICLO) return "EN_RIESGO";
   return "CONSOLIDADO";
+}
+
+export const META_CICLO = 70;
+
+export function lecturaDelNivel(competencias: readonly CompetenciaDiagnostico[]) {
+  const evaluadas = competencias.filter((c) => c.score !== null);
+  const promedio = evaluadas.length === 0 ? null : evaluadas.reduce((suma, c) => suma + c.score!, 0) / evaluadas.length;
+  const logradas = evaluadas.filter((c) => c.severidad === "CONSOLIDADO").length;
+  const sinEvaluar = competencias.length - evaluadas.length;
+  const prioridades = evaluadas.filter((c) => c.severidad !== "CONSOLIDADO" || c.indicadoresConDisenso > 0)
+    .toSorted((a, b) => Number(b.indicadoresConDisenso > 0) - Number(a.indicadoresConDisenso > 0) || a.score! - b.score!)
+    .slice(0, 3);
+  const titulo = promedio === null
+    ? "Aún no hay juicios de logro"
+    : logradas < evaluadas.length
+      ? "Hay competencias por fortalecer"
+      : sinEvaluar > 0
+        ? "Las evaluadas están en la meta"
+        : "El nivel alcanzó lo esperado";
+  return { evaluadas, promedio, logradas, sinEvaluar, prioridades, titulo };
+}
+
+export function compararConLineaBase(competencias: readonly CompetenciaDiagnostico[]) {
+  const comparables = competencias.filter((c) => c.delta !== null);
+  if (comparables.length === 0) return null;
+  return {
+    puntos: Math.round(comparables.reduce((total, c) => total + c.delta!, 0) / comparables.length),
+    competencias: comparables.length,
+  };
+}
+
+export function leerPrioridad(competencia: CompetenciaDiagnostico) {
+  if (competencia.indicadoresConDisenso > 0) {
+    return {
+      evidencia: competencia.indicadores.find((i) => i.disenso)?.texto ?? "Hay juicios opuestos sobre el logro de esta competencia.",
+      accion: "Revisen trabajos de muestra con una pauta común y acuerden qué cuenta como logro.",
+    };
+  }
+  return {
+    evidencia: competencia.indicadorMasDebil?.texto ?? "El equipo aún no precisó qué aspecto reforzar.",
+    accion: competencia.indicadorMasDebil
+      ? "Elijan una actividad breve para practicar este aspecto y revisen una muestra en la próxima reunión."
+      : "Revisen ejemplos de trabajos del curso para identificar qué aspecto requiere apoyo.",
+  };
 }
 
 /**
@@ -255,8 +300,9 @@ export async function construirDiagnostico(
   const porCompAsig = new Map<string, ConteoLogro>();
   const comentariosPorIndicador = new Map<string, IndicadorDiagnostico["comentarios"]>();
   const docentesPorCompetencia = new Map<string, Set<string>>();
-  const respondidasPorDocente = new Map<string, Set<string>>();
   const focosPorIndicador = new Map<string, number>();
+  const extremosPorCompetencia = new Map<string, { logrados: Set<string>; incipientes: Set<string> }>();
+  const extremosPorIndicador = new Map<string, { logrados: Set<string>; incipientes: Set<string> }>();
   const juiciosDeLaReunion = agruparJuicios(deLaReunion);
 
   // Cada combinación docente + asignatura + competencia pesa exactamente 1.
@@ -268,6 +314,12 @@ export async function construirDiagnostico(
     const c = porCompetencia.get(muestra.competenciaId) ?? conteoVacio();
     const ca = porCompAsig.get(`${muestra.competenciaId}:${muestra.asignaturaId}`) ?? conteoVacio();
     const juicio = normalizarJuicio(grupo.map((evaluacion) => evaluacion.nivelLogro));
+    if (grupo.some((e) => e.esPulso)) {
+      const extremos = extremosPorCompetencia.get(muestra.competenciaId) ?? { logrados: new Set<string>(), incipientes: new Set<string>() };
+      if (juicio.LOGRADO > 0) extremos.logrados.add(muestra.docenteId);
+      if (juicio.INCIPIENTE > 0) extremos.incipientes.add(muestra.docenteId);
+      extremosPorCompetencia.set(muestra.competenciaId, extremos);
+    }
     for (const nivel of Object.keys(juicio) as Array<keyof ConteoLogro>) {
       c[nivel] += juicio[nivel];
       ca[nivel] += juicio[nivel];
@@ -275,13 +327,11 @@ export async function construirDiagnostico(
     porCompetencia.set(muestra.competenciaId, c);
     porCompAsig.set(`${muestra.competenciaId}:${muestra.asignaturaId}`, ca);
 
-    const docentes = docentesPorCompetencia.get(muestra.competenciaId) ?? new Set<string>();
-    docentes.add(muestra.docenteId);
-    docentesPorCompetencia.set(muestra.competenciaId, docentes);
-
-    const respondidas = respondidasPorDocente.get(muestra.docenteId) ?? new Set<string>();
-    respondidas.add(`${muestra.asignaturaId}:${muestra.competenciaId}`);
-    respondidasPorDocente.set(muestra.docenteId, respondidas);
+    if (totalDe(juicio) > 0) {
+      const docentes = docentesPorCompetencia.get(muestra.competenciaId) ?? new Set<string>();
+      docentes.add(muestra.docenteId);
+      docentesPorCompetencia.set(muestra.competenciaId, docentes);
+    }
   }
 
   for (const e of deLaReunion) {
@@ -291,6 +341,10 @@ export async function construirDiagnostico(
       const i = porIndicador.get(e.indicadorId) ?? conteoVacio();
       i[e.nivelLogro] += 1;
       porIndicador.set(e.indicadorId, i);
+      const extremos = extremosPorIndicador.get(e.indicadorId) ?? { logrados: new Set<string>(), incipientes: new Set<string>() };
+      if (e.nivelLogro === "LOGRADO") extremos.logrados.add(e.docenteId);
+      if (e.nivelLogro === "INCIPIENTE") extremos.incipientes.add(e.docenteId);
+      extremosPorIndicador.set(e.indicadorId, extremos);
     }
 
     if (e.esPulso && e.esFoco) {
@@ -323,29 +377,26 @@ export async function construirDiagnostico(
   }
 
   // Una respuesta esperada por competencia que tributa cada asignatura.
-  const competenciasPorAsignatura = new Map<string, number>();
+  const competenciasPorAsignatura = new Map<string, string[]>();
   for (const comp of nivel.competencias) {
     for (const m of comp.mapeos) {
-      competenciasPorAsignatura.set(
-        m.asignaturaId,
-        (competenciasPorAsignatura.get(m.asignaturaId) ?? 0) + 1
-      );
+      const ids = competenciasPorAsignatura.get(m.asignaturaId) ?? [];
+      ids.push(comp.id);
+      competenciasPorAsignatura.set(m.asignaturaId, ids);
     }
   }
 
+  const respondidasPorDocente = indexarRespuestas(deLaReunion);
   const participacion: ParticipacionDocente[] = nivel.docentes.map((d) => {
-    const esperadas = d.asignaturas.reduce(
-      (n, da) => n + (competenciasPorAsignatura.get(da.asignaturaId) ?? 0),
-      0
-    );
-    const respondidas = respondidasPorDocente.get(d.id)?.size ?? 0;
+    const asignaciones = d.asignaturas.map(({ asignaturaId }) => ({
+      asignaturaId,
+      competenciaIds: competenciasPorAsignatura.get(asignaturaId) ?? [],
+    }));
     return {
       id: d.id,
       nombre: d.nombre,
       asignaturas: d.asignaturas.map((da) => da.asignatura.nombre),
-      esperadas,
-      respondidas,
-      completo: esperadas > 0 && respondidas >= esperadas,
+      ...avanceDocente(asignaciones, respondidasPorDocente.get(d.id)),
     };
   });
 
@@ -356,6 +407,7 @@ export async function construirDiagnostico(
     const indicadores: IndicadorDiagnostico[] = comp.indicadores.map((ind) => {
       const ic = porIndicador.get(ind.id) ?? conteoVacio();
       const iscore = scoreDe(ic);
+      const extremos = extremosPorIndicador.get(ind.id);
       return {
         id: ind.id,
         texto: ind.texto,
@@ -363,7 +415,7 @@ export async function construirDiagnostico(
         conteo: ic,
         score: iscore,
         severidad: clasificar(iscore),
-        disenso: hayDisenso(ic),
+        disenso: extremos !== undefined && hayDisensoEntreDocentes(extremos.logrados, extremos.incipientes),
         comentarios: comentariosPorIndicador.get(ind.id) ?? [],
       };
     });
@@ -407,6 +459,7 @@ export async function construirDiagnostico(
       docente.asignaturas.some((asignacion) => asignaturasDeLaCompetencia.has(asignacion.asignaturaId))
     ).length;
     const docentesQueEvaluaron = docentesPorCompetencia.get(comp.id)?.size ?? 0;
+    const extremos = extremosPorCompetencia.get(comp.id);
 
     return {
       id: comp.id,
@@ -424,7 +477,7 @@ export async function construirDiagnostico(
       indicadorMasDebil,
       indicadoresConDisenso: Math.max(
         indicadores.filter((i) => i.disenso).length,
-        hayDisenso(conteo) ? 1 : 0
+        extremos && hayDisensoEntreDocentes(extremos.logrados, extremos.incipientes) ? 1 : 0
       ),
       asignaturas,
       docentesQueEvaluaron,

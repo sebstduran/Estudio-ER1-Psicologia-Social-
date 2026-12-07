@@ -16,26 +16,25 @@ const ETAPAS = [
 function siguientePaso(nivel: ResumenNivel) {
   if (nivel.pasoConfiguracion < 5) return { numero: "01", titulo: "Prepara la comunidad", ayuda: "Define nivel, asignaturas, docentes y competencias.", boton: "Continuar preparando", href: `/niveles/${nivel.id}` };
   if (nivel.docentesEsperados === 0) return { numero: "01", titulo: "Conecta al equipo", ayuda: "Asigna a cada docente una asignatura vinculada a las competencias para crear sus preguntas.", boton: "Revisar equipo", href: `/niveles/${nivel.id}/configurar/docentes` };
-  if (nivel.docentesQueRespondieron < nivel.docentesEsperados) {
+  if (!nivel.evaluado && nivel.docentesQueRespondieron < nivel.docentesEsperados) {
     const faltan = nivel.docentesEsperados - nivel.docentesQueRespondieron;
     return nivel.docentesQueRespondieron === 0
-      ? { numero: "02", titulo: "Recibe las respuestas", ayuda: "Comparte el enlace. El equipo docente entra sin cuenta ni contraseña.", boton: "Ver enlaces docentes", href: `/niveles/${nivel.id}#respuestas-docentes` }
-      : { numero: "02", titulo: "Completa la voz del equipo", ayuda: `${nivel.docentesQueRespondieron} de ${nivel.docentesEsperados} respondieron. Faltan ${faltan}; puedes reenviarles su acceso.`, boton: "Revisar respuestas", href: `/niveles/${nivel.id}#respuestas-docentes` };
+      ? { numero: "02", titulo: "Comparte los enlaces docentes", ayuda: "El equipo responde sin cuenta ni contraseña.", boton: "Copiar enlaces", href: `/niveles/${nivel.id}?ver=respuestas#respuestas-docentes` }
+      : { numero: "02", titulo: "Reúne las respuestas", ayuda: `Faltan ${faltan} por completar.`, boton: "Revisar respuestas", href: `/niveles/${nivel.id}?ver=respuestas#respuestas-docentes` };
   }
-  if (!nivel.actaSubida) return { numero: "03", titulo: "Sube el acta", ayuda: "Une el registro de la reunión con las respuestas del equipo.", boton: "Subir acta de la reunión", href: `/niveles/${nivel.id}` };
-  return { numero: "04", titulo: "Revisa los resultados", ayuda: "Ya está todo listo: conoce cómo está el nivel y qué conviene reforzar.", boton: "Ver análisis del nivel", href: `/niveles/${nivel.id}/resultados` };
+  if (!nivel.actaSubida) return { numero: "03", titulo: "Sube el acta", ayuda: "Puedes subirla mientras el equipo responde.", boton: "Subir acta de la reunión", href: `/niveles/${nivel.id}#cargar-acta` };
+  return { numero: "04", titulo: nivel.reunionFase === "CIERRE" ? "Revisa el cierre del período" : "Revisa los resultados", ayuda: nivel.docentesQueRespondieron < nivel.docentesEsperados ? "Resultado preliminar: aún faltan evaluaciones por completar." : "Revisa las prioridades y registra los acuerdos.", boton: "Ver resultados", href: `/niveles/${nivel.id}/resultados` };
 }
 
 function prioridad(niveles: ResumenNivel[]) {
   return [...niveles].sort((a, b) => {
-    const estado = (n: ResumenNivel) => n.pasoConfiguracion < 5 || n.docentesEsperados === 0 ? 0 : n.docentesQueRespondieron < n.docentesEsperados ? 1 : !n.actaSubida ? 2 : 3;
-    return estado(a) - estado(b);
+    return Number(siguientePaso(a).numero) - Number(siguientePaso(b).numero);
   })[0];
 }
 
 function NivelPrincipal({ nivel }: { nivel: ResumenNivel }) {
   const paso = siguientePaso(nivel);
-  const etapaActual = nivel.pasoConfiguracion < 5 || nivel.docentesEsperados === 0 ? 1 : nivel.docentesQueRespondieron < nivel.docentesEsperados ? 2 : !nivel.actaSubida ? 3 : 4;
+  const etapaActual = Number(paso.numero);
   const etapas = ETAPAS.map((etapa) =>
     etapa.numero === 1
       ? { ...etapa, href: `/niveles/${nivel.id}/configurar/asignaturas` }
@@ -54,6 +53,7 @@ function NivelPrincipal({ nivel }: { nivel: ResumenNivel }) {
           <p className="font-mono text-xs font-medium tracking-[0.16em] text-ua">TU SIGUIENTE PASO</p>
           <div className="mt-5 flex items-start gap-4"><span className="font-mono text-5xl font-semibold tracking-[-0.08em] text-ua/30 sm:text-6xl">{paso.numero}</span><div><p className="text-sm text-muted">{nivel.nombre} · R{nivel.reunionNumero} · {FASE_LABEL[nivel.reunionFase as keyof typeof FASE_LABEL]}</p><h1 id="siguiente-paso" className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">{paso.titulo}</h1><p className="mt-3 max-w-lg text-[0.975rem] leading-relaxed text-muted">{paso.ayuda}</p></div></div>
           {etapaActual !== 2 && <Link href={paso.href} className="mt-7 inline-block"><Button size="md">{paso.boton} <span aria-hidden="true">→</span></Button></Link>}
+          {nivel.pasoConfiguracion === 5 && <Link href={`/niveles/${nivel.id}`} className="ml-4 mt-4 inline-block text-sm font-medium text-ua underline underline-offset-4">Abrir reunión {nivel.reunionNumero}</Link>}
         </div>
         {etapaActual === 2 ? (
           <div className="rounded-2xl border border-border bg-background/75 p-5 backdrop-blur-sm"><div className="flex items-end justify-between gap-4"><div><p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-2">Voz del equipo</p><p className="mt-2 text-3xl font-semibold tracking-tight">{nivel.docentesQueRespondieron}<span className="text-base font-normal text-muted">/{nivel.docentesEsperados}</span></p></div><span className="text-xs font-medium text-proceso">{nivel.docentesEsperados - nivel.docentesQueRespondieron} pendientes</span></div><div className="mt-4 h-2 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-logrado" style={{ width: `${nivel.docentesEsperados > 0 ? Math.round((nivel.docentesQueRespondieron / nivel.docentesEsperados) * 100) : 0}%` }} /></div><p className="mt-3 text-sm leading-relaxed text-muted">Abre la lista para copiar o reenviar los accesos personales.</p><Link href={paso.href} className="mt-5 inline-block"><Button size="sm">{paso.boton} →</Button></Link></div>

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createHash } from "node:crypto";
+import type { Diagnostico } from "@/lib/diagnostico";
 import { prisma } from "@/lib/prisma";
 import { requireCoordinador } from "@/lib/require-coordinador";
 import { construirDiagnostico } from "@/lib/diagnostico";
@@ -9,6 +10,13 @@ import { construirPrompt, generarInforme, FaltaApiKey, MODELO, VERSION_PROMPT } 
 import { VERSION_EVIDENCIA } from "@/lib/ai/evidencia-pedagogica";
 
 export type EstadoGeneracion = { error?: string } | undefined;
+
+function huellaDelInforme(diagnostico: Diagnostico, actas: { nombre: string; url: string }[]) {
+  return createHash("sha256")
+    .update(construirPrompt(diagnostico, actas))
+    .update(JSON.stringify(actas.map((acta) => acta.url)))
+    .digest("hex");
+}
 
 export async function generarInformeDelNivel(
   nivelId: string,
@@ -43,9 +51,7 @@ export async function generarInformeDelNivel(
   }
 
   const actasParaAnalisis = actas.map((a) => ({ nombre: a.nombreArchivo, url: a.url }));
-  const huellaEntrada = createHash("sha256")
-    .update(construirPrompt(diagnostico, actasParaAnalisis))
-    .digest("hex");
+  const huellaEntrada = huellaDelInforme(diagnostico, actasParaAnalisis);
   const registro = await prisma.informe.create({
     data: {
       nivelId,
@@ -84,10 +90,24 @@ export async function generarInformeDelNivel(
   revalidatePath(`/niveles/${nivelId}/resultados`);
 }
 
-/** Último informe generado para la reunión en curso del nivel. */
-export async function informeVigente(nivelId: string, reunionId: string) {
-  return prisma.informe.findFirst({
-    where: { nivelId, reunionId },
-    orderBy: { createdAt: "desc" },
-  });
+/** Devuelve el informe solo si corresponde a la evidencia que se está mostrando. */
+export async function informeVigente(diagnostico: Diagnostico) {
+  const user = await requireCoordinador();
+  const reunionId = diagnostico.reunionActual?.id;
+  if (!reunionId) return null;
+
+  const [informe, actas] = await Promise.all([
+    prisma.informe.findFirst({
+      where: { nivelId: diagnostico.nivel.id, reunionId, nivel: { coordinadorId: user.id } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.acta.findMany({
+      where: { reunionId, reunion: { nivel: { coordinadorId: user.id } } },
+      select: { nombreArchivo: true, url: true },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+  if (!informe) return null;
+  const huella = huellaDelInforme(diagnostico, actas.map((a) => ({ nombre: a.nombreArchivo, url: a.url })));
+  return { ...informe, vigente: informe.huellaEntrada === huella && informe.versionPrompt === VERSION_PROMPT && informe.versionEvidencia === VERSION_EVIDENCIA };
 }

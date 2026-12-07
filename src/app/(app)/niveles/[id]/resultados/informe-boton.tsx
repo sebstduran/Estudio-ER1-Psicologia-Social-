@@ -57,7 +57,7 @@ export function InformeBoton({
     <form action={formAction} className="flex w-full flex-col items-start gap-4">
       {hayActa && (
         <label className="flex max-w-xl cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface-muted/70 p-3.5 text-sm">
-          <input type="checkbox" name="incluirActa" value="si" defaultChecked className="mt-0.5 accent-ua" />
+          <input type="checkbox" name="incluirActa" value="si" required className="mt-0.5 accent-ua" />
           <span>
             <b className="block font-medium">Incluir el acta de esta reunión</b>
             <span className="mt-0.5 block text-xs leading-relaxed text-muted">

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { compararConLineaBase, lecturaDelNivel, type CompetenciaDiagnostico } from "./diagnostico";
 import {
   amplitudDeEvidencia,
   clasificar,
@@ -36,4 +37,13 @@ test("da el mismo peso a la rúbrica anterior y al nuevo pulso", () => {
   assert.equal(scoreDe(pulso), 50);
   assert.equal(totalRespuestas(detalle), 1);
   assert.ok(Math.abs((scoreDe(detalle) ?? 0) - 66.6666666667) < 0.001);
+});
+test("el cierre compara solo las competencias observadas en ambas reuniones", () => {
+  const c = (score: number | null, delta: number | null, severidad: CompetenciaDiagnostico["severidad"]) =>
+    ({ score, delta, severidad, indicadoresConDisenso: 0 }) as CompetenciaDiagnostico;
+  const competencias = [c(80, 10, "CONSOLIDADO"), c(60, 20, "EN_RIESGO"), c(90, null, "CONSOLIDADO"), c(null, null, "SIN_DATOS")];
+  assert.deepEqual(compararConLineaBase(competencias), { puntos: 15, competencias: 2 });
+  assert.equal(lecturaDelNivel(competencias).titulo, "Hay competencias por fortalecer");
+  assert.equal(lecturaDelNivel([competencias[0], competencias[3]]).titulo, "Las evaluadas están en la meta");
+  assert.equal(lecturaDelNivel([competencias[3]]).promedio, null);
 });

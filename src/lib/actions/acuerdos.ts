@@ -16,8 +16,8 @@ async function nivelPropio(nivelId: string, coordinadorId: string) {
 
 const acuerdoSchema = z.object({
   texto: z.string().trim().min(1, "Escribe en qué consiste el acuerdo."),
-  responsable: z.string().trim().optional(),
-  plazo: z.string().trim().optional(),
+  responsable: z.string().trim().min(1, "Indica quién se hará cargo."),
+  plazo: z.string().trim().min(1, "Indica cuándo se revisará el acuerdo."),
   competenciaId: z.string().trim().optional(),
   criterioExito: z.string().trim().max(500).optional(),
   evidenciaEsperada: z.string().trim().max(500).optional(),
@@ -70,6 +70,8 @@ export async function crearAcuerdo(
   });
 
   revalidatePath(`/niveles/${nivelId}/resultados`);
+  revalidatePath(`/reunion/${nivelId}`);
+  revalidatePath(`/reunion/${nivelId}/material`);
 }
 
 type Estado = "PENDIENTE" | "EN_CURSO" | "CUMPLIDO" | "DESCARTADO";
@@ -93,16 +95,17 @@ export async function eliminarAcuerdo(nivelId: string, acuerdoId: string) {
  * Acuerdos del nivel, separando los que nacieron en reuniones anteriores y
  * siguen abiertos: revisarlos es el primer punto de tabla de cada reunión.
  */
-export async function acuerdosDelNivel(nivelId: string, reunionActualId: string | null) {
+export async function acuerdosDelNivel(nivelId: string, reunionActual: { id: string; numero: number } | null) {
+  const user = await requireCoordinador();
   const acuerdos = await prisma.acuerdo.findMany({
-    where: { nivelId },
+    where: { nivelId, nivel: { coordinadorId: user.id } },
     orderBy: { createdAt: "desc" },
     include: { competencia: { select: { codigo: true, nombre: true } }, reunion: { select: { numero: true } } },
   });
   return {
-    deEstaReunion: acuerdos.filter((a) => a.reunionId === reunionActualId),
+    deEstaReunion: acuerdos.filter((a) => a.reunionId === reunionActual?.id),
     arrastrados: acuerdos.filter(
-      (a) => a.reunionId !== reunionActualId && (a.estado === "PENDIENTE" || a.estado === "EN_CURSO")
+      (a) => reunionActual !== null && a.reunion.numero < reunionActual.numero && (a.estado === "PENDIENTE" || a.estado === "EN_CURSO")
     ),
   };
 }

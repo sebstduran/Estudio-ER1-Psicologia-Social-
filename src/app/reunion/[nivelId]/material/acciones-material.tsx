@@ -23,14 +23,26 @@ export type CompetenciaParaExportar = {
   indicadores: IndicadorParaExportar[];
 };
 
+export type PuntoParaExportar = {
+  numero: number;
+  fase: string;
+  score: number | null;
+};
+
 type Props = {
   nombreNivel: string;
   reunion: string;
   ciclo: string;
-  promedio: number;
+  periodo: string;
+  promedio: number | null;
   meta: number;
   logradas: number;
   veredicto: string;
+  trayectoria: PuntoParaExportar[];
+  cobertura: { completos: number; esperados: number };
+  preliminar: boolean;
+  acta: boolean;
+  prioridades: { codigo: string; nombre: string; estado: string; texto: string }[];
   competencias: CompetenciaParaExportar[];
 };
 
@@ -81,99 +93,145 @@ function escaparXml(texto: string) {
     .replaceAll("'", "&apos;");
 }
 
+function partirLineas(texto: string, largo = 30) {
+  const palabras = texto.split(/\s+/);
+  const lineas: string[] = [];
+  let actual = "";
+  for (const palabra of palabras) {
+    const candidata = actual ? `${actual} ${palabra}` : palabra;
+    if (candidata.length > largo && actual) {
+      lineas.push(actual);
+      actual = palabra;
+    } else {
+      actual = candidata;
+    }
+  }
+  if (actual) lineas.push(actual);
+  return lineas.slice(0, 3);
+}
+
 function construirGrafico({
   nombreNivel,
   reunion,
   ciclo,
+  periodo,
   promedio,
   meta,
   logradas,
   veredicto,
+  trayectoria,
+  cobertura,
+  preliminar,
+  acta,
+  prioridades,
   competencias,
 }: Props) {
-  const conDatos = competencias.filter((c) => c.score !== null);
-  const anchoGrafico = 880;
-  const altoGrafico = 460;
-  const inicioX = 630;
-  const inicioY = 205;
-  const espacio = conDatos.length > 0 ? anchoGrafico / conDatos.length : anchoGrafico;
-  const anchoBarra = Math.min(92, Math.max(54, espacio * 0.54));
-  const yMeta = inicioY + altoGrafico * (1 - meta / 100);
-  const prioridades = conDatos
-    .toSorted((a, b) => (a.score ?? 0) - (b.score ?? 0))
-    .slice(0, 3);
+  const evaluadas = competencias.filter((c) => c.score !== null).length;
+  const alcance = promedio === null ? "Sin puntaje aún" : `${Math.max(0, meta - promedio)} puntos para la meta`;
+  const colorPromedio = promedio === null ? COLORES["Sin evaluar"] : promedio >= meta ? COLORES["Logrado"] : promedio < 40 ? COLORES["Crítico"] : COLORES["En riesgo"];
+  const lineasVeredicto = partirLineas(veredicto, 29)
+    .map((linea, indice) => `<tspan x="90" dy="${indice === 0 ? 0 : 44}">${escaparXml(linea)}</tspan>`)
+    .join("");
 
-  const barras = conDatos
+  const filasCompetencias = competencias
     .map((competencia, indice) => {
       const score = Math.round(competencia.score ?? 0);
-      const alto = Math.max(8, (score / 100) * altoGrafico);
-      const x = inicioX + espacio * indice + (espacio - anchoBarra) / 2;
-      const y = inicioY + altoGrafico - alto;
       const color = COLORES[competencia.estado] ?? COLORES["Sin evaluar"];
+      const y = 200 + indice * 88;
+      const ancho = (score / 100) * 500;
+      const metaX = 900 + (meta / 100) * 500;
       return `
         <g>
-          <rect x="${x}" y="${inicioY}" width="${anchoBarra}" height="${altoGrafico}" rx="${anchoBarra / 2}" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.13" />
-          <rect x="${x + 7}" y="${y}" width="${anchoBarra - 14}" height="${alto}" rx="${(anchoBarra - 14) / 2}" fill="${color}" />
-          <text x="${x + anchoBarra / 2}" y="${Math.max(155, y - 18)}" text-anchor="middle" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700">${score}</text>
-          <text x="${x + anchoBarra / 2}" y="${inicioY + altoGrafico + 38}" text-anchor="middle" fill="#ffffff" fill-opacity="0.62" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700">${escaparXml(competencia.codigo)}</text>
-          <text x="${x + anchoBarra / 2}" y="${inicioY + altoGrafico + 66}" text-anchor="middle" fill="#ffffff" fill-opacity="0.78" font-family="Arial, Helvetica, sans-serif" font-size="15">${escaparXml(acortar(competencia.nombre, 14))}</text>
+          <rect x="620" y="${y}" width="890" height="70" rx="22" fill="#ffffff" fill-opacity="0.055" stroke="#ffffff" stroke-opacity="0.095" />
+          <text x="652" y="${y + 29}" fill="#ffffff" fill-opacity="0.48" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" letter-spacing="1.4">${escaparXml(competencia.codigo)} · ${escaparXml(competencia.estado.toUpperCase())}</text>
+          <text x="652" y="${y + 52}" fill="#ffffff" fill-opacity="0.92" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700">${escaparXml(acortar(competencia.nombre, 24))}</text>
+          <rect x="900" y="${y + 27}" width="500" height="15" rx="7.5" fill="#ffffff" fill-opacity="0.09" />
+          <rect x="900" y="${y + 27}" width="${ancho}" height="15" rx="7.5" fill="${color}" />
+          <line x1="${metaX}" y1="${y + 18}" x2="${metaX}" y2="${y + 51}" stroke="#ffffff" stroke-opacity="0.65" stroke-width="2" stroke-dasharray="4 4" />
+          <text x="1468" y="${y + 46}" text-anchor="end" fill="${color}" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700">${competencia.score === null ? "—" : score}</text>
         </g>`;
     })
     .join("");
 
   const focos = prioridades
     .map((competencia, indice) => {
-      const y = 535 + indice * 82;
+      const x = 620 + indice * 296;
       const color = COLORES[competencia.estado] ?? COLORES["Sin evaluar"];
       return `
         <g>
-          <rect x="82" y="${y}" width="440" height="64" rx="18" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.1" />
-          <rect x="82" y="${y}" width="7" height="64" rx="4" fill="${color}" />
-          <text x="108" y="${y + 26}" fill="#ffffff" fill-opacity="0.55" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700">0${indice + 1} · ${escaparXml(competencia.codigo)}</text>
-          <text x="108" y="${y + 49}" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700">${escaparXml(acortar(competencia.nombre, 34))}</text>
-          <text x="495" y="${y + 40}" text-anchor="end" fill="${color}" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700">−${competencia.brecha ?? 0}</text>
+          <rect x="${x}" y="757" width="276" height="91" rx="24" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.1" />
+          <rect x="${x}" y="757" width="6" height="91" rx="3" fill="${color}" />
+          <text x="${x + 24}" y="787" fill="#ffffff" fill-opacity="0.48" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="1">PRIORIDAD 0${indice + 1} · ${escaparXml(competencia.codigo)}</text>
+          <text x="${x + 24}" y="814" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="700">${escaparXml(acortar(competencia.nombre, 22))}</text>
+          <text x="${x + 24}" y="836" fill="#ffffff" fill-opacity="0.75" font-family="Arial, Helvetica, sans-serif" font-size="14">${escaparXml(competencia.texto)}</text>
         </g>`;
     })
     .join("");
 
+  const puntosConDatos = trayectoria.filter((punto) => punto.score !== null);
+  const tx = (indice: number) => 112 + indice * (350 / Math.max(1, trayectoria.length - 1));
+  const ty = (score: number) => 805 - (score / 100) * 65;
+  const lineaTrayectoria = puntosConDatos
+    .map((punto, indice) => `${indice === 0 ? "M" : "L"} ${tx(punto.numero - 1)} ${ty(punto.score ?? 0)}`)
+    .join(" ");
+  const nodosTrayectoria = trayectoria.map((punto) => {
+    const x = tx(punto.numero - 1);
+    if (punto.score === null) {
+      return `<circle cx="${x}" cy="805" r="7" fill="#ffffff" fill-opacity="0.13" /><text x="${x}" y="837" text-anchor="middle" fill="#ffffff" fill-opacity="0.38" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700">R${punto.numero}</text>`;
+    }
+    return `<circle cx="${x}" cy="${ty(punto.score)}" r="10" fill="#10131b" stroke="${colorPromedio}" stroke-width="5" /><text x="${x}" y="${ty(punto.score) - 17}" text-anchor="middle" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700">${Math.round(punto.score)}</text><text x="${x}" y="837" text-anchor="middle" fill="#ffffff" fill-opacity="0.62" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700">R${punto.numero}</text>`;
+  }).join("");
+
   return `<?xml version="1.0" encoding="UTF-8"?>
   <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
     <defs>
-      <radialGradient id="fondo1" cx="0" cy="0" r="1" gradientTransform="translate(1370 70) rotate(135) scale(610 500)">
-        <stop stop-color="#b23a4a" stop-opacity="0.48" />
+      <linearGradient id="base" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b0e15" /><stop offset=".55" stop-color="#15121a" /><stop offset="1" stop-color="#111925" /></linearGradient>
+      <radialGradient id="fondo1" cx="0" cy="0" r="1" gradientTransform="translate(1460 30) rotate(135) scale(760 570)">
+        <stop stop-color="#b23a4a" stop-opacity="0.5" />
         <stop offset="1" stop-color="#b23a4a" stop-opacity="0" />
       </radialGradient>
-      <radialGradient id="fondo2" cx="0" cy="0" r="1" gradientTransform="translate(120 840) rotate(-42) scale(690 470)">
-        <stop stop-color="#315c92" stop-opacity="0.44" />
-        <stop offset="1" stop-color="#315c92" stop-opacity="0" />
+      <radialGradient id="fondo2" cx="0" cy="0" r="1" gradientTransform="translate(60 880) rotate(-38) scale(760 500)">
+        <stop stop-color="#276d81" stop-opacity="0.46" />
+        <stop offset="1" stop-color="#276d81" stop-opacity="0" />
       </radialGradient>
-      <filter id="sombra" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="18" stdDeviation="28" flood-opacity="0.28" /></filter>
+      <filter id="sombra" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="24" stdDeviation="32" flood-opacity="0.34" /></filter>
+      <filter id="brillo" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="13" /></filter>
     </defs>
-    <rect width="1600" height="900" rx="44" fill="#11131a" />
+    <rect width="1600" height="900" rx="44" fill="url(#base)" />
     <rect width="1600" height="900" rx="44" fill="url(#fondo1)" />
     <rect width="1600" height="900" rx="44" fill="url(#fondo2)" />
-    <text x="82" y="82" fill="#f0a4b2" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="3">RESULTADO DEL NIVEL</text>
-    <text x="82" y="137" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="700">${escaparXml(acortar(nombreNivel, 36))}</text>
-    <text x="82" y="171" fill="#ffffff" fill-opacity="0.52" font-family="Arial, Helvetica, sans-serif" font-size="19">${escaparXml(reunion)} · ${escaparXml(ciclo)}</text>
+    <rect x="50" y="40" width="1500" height="820" rx="38" fill="#ffffff" fill-opacity="0.018" stroke="#ffffff" stroke-opacity="0.085" />
+    <text x="90" y="91" fill="#f0a4b2" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" letter-spacing="3">COMUNIDADES ACADÉMICAS · ${preliminar ? "RESULTADO PRELIMINAR" : "RESULTADO DEL NIVEL"}</text>
+    <text x="90" y="139" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="37" font-weight="700">${escaparXml(acortar(nombreNivel, 34))}</text>
+    <text x="1510" y="95" text-anchor="end" fill="#ffffff" fill-opacity="0.72" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700">${escaparXml(reunion)}</text>
+    <text x="1510" y="128" text-anchor="end" fill="#ffffff" fill-opacity="0.42" font-family="Arial, Helvetica, sans-serif" font-size="16">${escaparXml(ciclo)} · ${escaparXml(periodo)}</text>
 
-    <text x="82" y="280" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="58" font-weight="700">${escaparXml(veredicto)}</text>
-    <text x="82" y="327" fill="#ffffff" fill-opacity="0.64" font-family="Arial, Helvetica, sans-serif" font-size="22">${logradas} de ${conDatos.length} competencias alcanzaron la meta.</text>
-    <g filter="url(#sombra)">
-      <rect x="82" y="370" width="205" height="114" rx="26" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.12" />
-      <text x="111" y="409" fill="#ffffff" fill-opacity="0.5" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" letter-spacing="2">PROMEDIO</text>
-      <text x="111" y="461" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="48" font-weight="700">${promedio}</text>
-    </g>
-    <g filter="url(#sombra)">
-      <rect x="307" y="370" width="215" height="114" rx="26" fill="#ffffff" fill-opacity="0.08" stroke="#ffffff" stroke-opacity="0.12" />
-      <text x="336" y="409" fill="#ffffff" fill-opacity="0.5" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" letter-spacing="2">META DEL CICLO</text>
-      <text x="336" y="461" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="48" font-weight="700">${meta}</text>
-    </g>
+    <circle cx="283" cy="340" r="128" fill="none" stroke="#ffffff" stroke-opacity="0.075" stroke-width="28" />
+    ${promedio !== null && promedio > 0 ? `<circle cx="283" cy="340" r="128" fill="none" stroke="${colorPromedio}" stroke-width="28" stroke-linecap="round" pathLength="100" stroke-dasharray="${promedio} ${100 - promedio}" transform="rotate(-90 283 340)" />` : ""}
+    <circle cx="283" cy="340" r="92" fill="#ffffff" fill-opacity="0.035" stroke="#ffffff" stroke-opacity="0.08" />
+    <text x="283" y="337" text-anchor="middle" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700">${promedio ?? "—"}</text>
+    <text x="283" y="371" text-anchor="middle" fill="#ffffff" fill-opacity="0.72" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" letter-spacing="1.4">PROMEDIO · META ${meta}</text>
+    <text x="283" y="398" text-anchor="middle" fill="#ffffff" fill-opacity="0.62" font-family="Arial, Helvetica, sans-serif" font-size="15">${alcance}</text>
+    <text x="90" y="525" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="39" font-weight="700">${lineasVeredicto}</text>
+    <rect x="90" y="624" width="205" height="58" rx="20" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.09" />
+    <text x="116" y="650" fill="#ffffff" fill-opacity="0.44" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">LOGRADAS</text>
+    <text x="266" y="662" text-anchor="end" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="29" font-weight="700">${logradas}/${evaluadas}</text>
+    <rect x="310" y="624" width="205" height="58" rx="20" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.09" />
+    <text x="336" y="647" fill="#ffffff" fill-opacity="0.73" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700">DOCENTES</text>
+    <text x="336" y="673" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700">${cobertura.completos}/${cobertura.esperados}</text>
+    <text x="485" y="672" text-anchor="end" fill="#ffffff" fill-opacity="0.73" font-family="Arial, Helvetica, sans-serif" font-size="13">completaron</text>
+
+    <text x="90" y="714" fill="#ffffff" fill-opacity="0.42" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="700" letter-spacing="1.7">TRAYECTORIA DEL ${escaparXml(periodo.toUpperCase())}</text>
+    <line x1="102" y1="${ty(meta)}" x2="472" y2="${ty(meta)}" stroke="#ffffff" stroke-opacity="0.32" stroke-width="1.5" stroke-dasharray="7 7" />
+    ${puntosConDatos.length > 1 ? `<path d="${lineaTrayectoria}" fill="none" stroke="${colorPromedio}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />` : ""}
+    ${nodosTrayectoria}
+
+    <text x="620" y="171" fill="#ffffff" fill-opacity="0.42" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" letter-spacing="1.8">PERFIL DE COMPETENCIAS</text>
+    <text x="1468" y="171" text-anchor="end" fill="#ffffff" fill-opacity="0.42" font-family="Arial, Helvetica, sans-serif" font-size="14">La marca punteada indica la meta ${meta}</text>
+    ${filasCompetencias}
     ${focos}
-
-    <line x1="${inicioX - 20}" y1="${yMeta}" x2="${inicioX + anchoGrafico + 20}" y2="${yMeta}" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2" stroke-dasharray="10 10" />
-    <text x="${inicioX + anchoGrafico}" y="${yMeta - 14}" text-anchor="end" fill="#ffffff" fill-opacity="0.72" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700">META ${meta}</text>
-    ${barras}
-    <text x="1518" y="842" text-anchor="end" fill="#ffffff" fill-opacity="0.34" font-family="Arial, Helvetica, sans-serif" font-size="15">Comunidades Académicas · Universidad Autónoma de Chile</text>
+    <text x="90" y="878" fill="#ffffff" fill-opacity="0.65" font-family="Arial, Helvetica, sans-serif" font-size="14">${acta ? "Acta subida" : "Acta pendiente"}</text>
+    <text x="1510" y="878" text-anchor="end" fill="#ffffff" fill-opacity="0.3" font-family="Arial, Helvetica, sans-serif" font-size="13">Universidad Autónoma de Chile · Psicología</text>
   </svg>`;
 }
 
@@ -280,6 +338,15 @@ export function AccionesMaterial(props: Props) {
   async function guardarPdf() {
     setEstado("En la ventana que se abrirá, elige “Guardar como PDF”.");
     if (document.fonts?.ready) await document.fonts.ready;
+    const imagenesPendientes = Array.from(document.images).filter((imagen) => !imagen.complete);
+    await Promise.all(
+      imagenesPendientes.map(
+        (imagen) => new Promise<void>((resolve) => {
+          imagen.addEventListener("load", () => resolve(), { once: true });
+          imagen.addEventListener("error", () => resolve(), { once: true });
+        }),
+      ),
+    );
     window.print();
   }
 

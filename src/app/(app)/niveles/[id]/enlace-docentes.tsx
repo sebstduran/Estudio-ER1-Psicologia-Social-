@@ -13,6 +13,7 @@ export type EnlaceDocente = {
   token: string;
   asignaturas: string[];
   respondio: boolean;
+  parcial: boolean;
   habilitado: boolean;
 };
 
@@ -50,7 +51,7 @@ export function EnlaceDocentes({ nivelId, enlaces }: { nivelId: string; enlaces:
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <p className={CLASE_ROTULO}>RESPUESTAS DEL EQUIPO</p>
-            <span className={`rounded-full px-2.5 py-1 text-[0.68rem] font-semibold ${respondieron === enlaces.length && enlaces.length > 0 ? "bg-logrado-tint text-logrado" : "bg-proceso-tint text-proceso"}`}>
+            <span className={`rounded-full px-2.5 py-1 text-[0.68rem] font-semibold ${respondieron === habilitados.length && habilitados.length > 0 ? "bg-logrado-tint text-logrado" : "bg-proceso-tint text-proceso"}`}>
               {respondieron === habilitados.length && habilitados.length > 0 ? "Equipo completo" : `${habilitados.length - respondieron} pendientes`}
             </span>
             {sinPreguntas > 0 && <span className="rounded-full bg-surface px-2.5 py-1 text-[0.68rem] font-semibold text-muted">{sinPreguntas} sin preguntas</span>}
@@ -76,7 +77,7 @@ export function EnlaceDocentes({ nivelId, enlaces }: { nivelId: string; enlaces:
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-semibold">{enlace.nombre}</p>
                   <span className={`rounded-full px-2 py-0.5 text-[0.64rem] font-semibold ${!enlace.habilitado ? "bg-border text-muted" : enlace.respondio ? "bg-logrado text-white" : "bg-proceso text-white"}`}>
-                    {!enlace.habilitado ? "Sin preguntas" : enlace.respondio ? "Respondió" : "Pendiente"}
+                    {!enlace.habilitado ? "Sin preguntas" : enlace.respondio ? "Completó" : enlace.parcial ? "Incompleto" : "Pendiente"}
                   </span>
                 </div>
                 <p className="mt-1 truncate text-xs text-muted-2">

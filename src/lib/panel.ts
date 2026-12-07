@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { avanceDocente, coberturaReunion, indexarRespuestas } from "@/lib/avance-reunion";
 import {
   clasificar,
   scoreDe,
@@ -67,8 +68,9 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
       asignaturas: { select: { _count: { select: { mapeos: true } } } },
       docentes: {
         select: {
+          id: true,
           asignaturas: {
-            select: { asignatura: { select: { _count: { select: { mapeos: true } } } } },
+            select: { asignaturaId: true, asignatura: { select: { mapeos: { select: { competenciaId: true } } } } },
           },
         },
       },
@@ -95,7 +97,7 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
   const [evaluaciones, acuerdos] = await Promise.all([
     prisma.evaluacion.findMany({
       where: { reunionId: { in: reunionesDeInteres } },
-      select: { reunionId: true, competenciaId: true, docenteId: true, nivelLogro: true },
+      select: { reunionId: true, competenciaId: true, asignaturaId: true, docenteId: true, nivelLogro: true },
     }),
     prisma.acuerdo.groupBy({
       by: ["nivelId"],
@@ -108,6 +110,7 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
 
   const porReunionCompetencia = new Map<string, ConteoLogro>();
   const docentesPorReunion = new Map<string, Set<string>>();
+  const respuestasPorReunion = new Map<string, typeof evaluaciones>();
   for (const e of evaluaciones) {
     const k = `${e.reunionId}:${e.competenciaId}`;
     const c = porReunionCompetencia.get(k) ?? conteoVacio();
@@ -117,6 +120,9 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
     const set = docentesPorReunion.get(e.reunionId) ?? new Set<string>();
     set.add(e.docenteId);
     docentesPorReunion.set(e.reunionId, set);
+    const respuestas = respuestasPorReunion.get(e.reunionId) ?? [];
+    respuestas.push(e);
+    respuestasPorReunion.set(e.reunionId, respuestas);
   }
 
   const competenciasPorNivel = await prisma.competencia.findMany({
@@ -187,9 +193,14 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
               ? 4
               : 5;
 
-    const docentesEsperados = n.docentes.filter((docente) =>
-      docente.asignaturas.some((item) => item.asignatura._count.mapeos > 0)
-    ).length;
+    const respuestas = indexarRespuestas(respuestasPorReunion.get(reunion?.id ?? "") ?? []);
+    const cobertura = coberturaReunion(n.docentes.map((docente) => avanceDocente(
+      docente.asignaturas.map(({ asignaturaId, asignatura }) => ({
+        asignaturaId,
+        competenciaIds: asignatura.mapeos.map((mapeo) => mapeo.competenciaId),
+      })),
+      respuestas.get(docente.id),
+    )));
 
     return {
       id: n.id,
@@ -205,10 +216,10 @@ export async function resumenNiveles(coordinadorId: string): Promise<ResumenNive
       competencias: n._count.competencias,
       asignaturas: n._count.asignaturas,
       docentes: n._count.docentes,
-      docentesEsperados,
+      docentesEsperados: cobertura.esperados,
       severidades,
       competenciasDelCiclo,
-      docentesQueRespondieron: reunion ? (docentesPorReunion.get(reunion.id)?.size ?? 0) : 0,
+      docentesQueRespondieron: cobertura.completos,
       acuerdosAbiertos: acuerdosPorNivel.get(n.id) ?? 0,
       evaluado: reunion ? (docentesPorReunion.get(reunion.id)?.size ?? 0) > 0 : false,
       actaSubida: (reunion?._count.actas ?? 0) > 0,

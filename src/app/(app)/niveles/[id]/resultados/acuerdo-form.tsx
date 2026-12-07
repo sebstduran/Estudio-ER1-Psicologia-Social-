@@ -27,7 +27,7 @@ export function AcuerdoForm({
   if (!abierto) {
     return (
       <Button type="button" variant="secondary" size="sm" onClick={() => setAbierto(true)}>
-        Convertir en acuerdo
+        {textoSugerido ? "Convertir en acuerdo" : "Agregar acuerdo"}
       </Button>
     );
   }
@@ -46,15 +46,20 @@ export function AcuerdoForm({
         />
       </label>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Responsable</span>
-          <input name="responsable" placeholder="Ej. Equipo de Metodología" className={inputClass} />
+          <input name="responsable" required placeholder="Ej. Equipo de Metodología" className={inputClass} />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Plazo</span>
-          <input name="plazo" placeholder="Ej. Antes de R3" className={inputClass} />
+          <span className="text-sm font-medium">Cuándo lo revisaremos</span>
+          <input name="plazo" required placeholder="Ej. Próxima reunión" className={inputClass} />
         </label>
+      </div>
+
+      <details className="rounded-xl border border-border px-3 py-2">
+        <summary className="cursor-pointer text-sm text-muted">Agregar detalle (opcional)</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Competencia</span>
           <select name="competenciaId" defaultValue={competenciaSugerida ?? ""} className={inputClass}>
@@ -66,9 +71,6 @@ export function AcuerdoForm({
             ))}
           </select>
         </label>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Cómo sabremos si funcionó</span>
           <input name="criterioExito" placeholder="Ej. 70% justifica correctamente dos decisiones" className={inputClass} />
@@ -77,7 +79,8 @@ export function AcuerdoForm({
           <span className="text-sm font-medium">Qué revisaremos</span>
           <input name="evidenciaEsperada" placeholder="Ej. Ticket de salida común en tres asignaturas" className={inputClass} />
         </label>
-      </div>
+        </div>
+      </details>
 
       {estado?.error && <p className="text-sm text-incipiente">{estado.error}</p>}
 

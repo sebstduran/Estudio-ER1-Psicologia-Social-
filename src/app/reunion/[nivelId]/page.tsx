@@ -1,10 +1,12 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { requireCoordinador } from "@/lib/require-coordinador";
-import { construirDiagnostico, type CompetenciaDiagnostico } from "@/lib/diagnostico";
+import { compararConLineaBase, construirDiagnostico, leerPrioridad, lecturaDelNivel, type CompetenciaDiagnostico } from "@/lib/diagnostico";
+import { coberturaReunion } from "@/lib/avance-reunion";
 import { informeVigente } from "@/lib/actions/informe";
 import { acuerdosDelNivel } from "@/lib/actions/acuerdos";
+import { prisma } from "@/lib/prisma";
 import type { TipoInforme } from "@/lib/ai/informe";
 import { AcuerdoForm } from "../../(app)/niveles/[id]/resultados/acuerdo-form";
 import { NavegacionPresentacion } from "./navegacion-presentacion";
@@ -180,16 +182,20 @@ export default async function ReunionPage({
   const d = await construirDiagnostico(nivelId, user.id);
   if (!d) notFound();
 
-  const informe = d.reunionActual ? await informeVigente(nivelId, d.reunionActual.id) : null;
+  if (!d.reunionActual || d.totalVotos === 0) redirect(`/niveles/${nivelId}`);
+  const [informe, acuerdos, totalActas] = await Promise.all([
+    informeVigente(d),
+    acuerdosDelNivel(nivelId, d.reunionActual),
+    prisma.acta.count({ where: { reunionId: d.reunionActual.id } }),
+  ]);
   const contenido =
-    informe?.estado === "LISTO" ? (informe.contenido as unknown as TipoInforme) : null;
-  const acuerdos = await acuerdosDelNivel(nivelId, d.reunionActual?.id ?? null);
+    informe?.estado === "LISTO" && informe.vigente ? (informe.contenido as unknown as TipoInforme) : null;
+  const cobertura = coberturaReunion(d.participacion);
+  const lectura = lecturaDelNivel(d.competencias);
 
   const conDatos = d.competencias.filter((c) => c.score !== null);
   const fortalezas = conDatos.filter((c) => c.severidad === "CONSOLIDADO");
-  const porTrabajar = conDatos
-    .filter((c) => c.severidad !== "CONSOLIDADO")
-    .sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+  const porTrabajar = lectura.prioridades;
   const atender = d.resumen.criticas + d.resumen.enRiesgo;
   const primera = porTrabajar[0] ?? null;
   const periodo = d.nivel.modalidad === "VESPERTINO_TECH" ? "trimestre" : "semestre";
@@ -205,12 +211,11 @@ export default async function ReunionPage({
     };
   });
   const promedioActual = puntosPeriodo.find((punto) => punto.numero === d.reunionActual?.numero)?.score ?? null;
-  const promedioBase = puntosPeriodo.find((punto) => punto.fase === "BASE")?.score ?? null;
-  const cambioPeriodo = promedioActual !== null && promedioBase !== null ? Math.round(promedioActual - promedioBase) : null;
+  const cambioPeriodo = compararConLineaBase(d.competencias)?.puntos ?? null;
   const esCierre = d.reunionActual?.fase === "CIERRE";
   const esBase = d.reunionActual?.fase === "BASE";
   const resultadoGlobal = Math.round(promedioActual ?? 0);
-  const veredicto = atender === 0 ? "Sí." : d.resumen.criticas > 0 ? "Todavía no." : "Solo en parte.";
+  const veredicto = lectura.titulo;
 
   const ir = (i: number) => `/reunion/${nivelId}?paso=${PASOS[i]}`;
 
@@ -221,6 +226,7 @@ export default async function ReunionPage({
         <div>
           <p className="text-sm font-semibold">{d.nivel.nombre}</p>
           <p className="mt-0.5 text-xs text-muted-2">{esCierre ? `Cierre del ${periodo}` : esBase ? `Línea base del ${periodo}` : `Seguimiento del ${periodo}`}</p>
+          <p className="mt-1 text-xs text-muted">{totalActas === 0 || cobertura.completos < cobertura.esperados ? "Preliminar · " : ""}{cobertura.completos}/{cobertura.esperados} docentes completaron</p>
         </div>
         <RutaReuniones puntos={puntosPeriodo} actual={d.reunionActual?.numero ?? 1} />
         <div className="flex items-center justify-end gap-5">
@@ -245,9 +251,9 @@ export default async function ReunionPage({
           <div className="grid gap-10 lg:grid-cols-[1.25fr_.75fr] lg:items-center">
             <div>
               <p className="text-lg text-muted sm:text-xl">¿El nivel está logrando sus competencias?</p>
-              <p className={`mt-4 text-6xl font-semibold tracking-tight sm:text-8xl ${atender === 0 ? "text-logrado" : d.resumen.criticas > 0 ? "text-incipiente" : "text-proceso"}`}>{veredicto}</p>
+              <p className={`mt-4 text-4xl font-semibold tracking-tight sm:text-6xl ${atender === 0 && lectura.sinEvaluar === 0 ? "text-logrado" : d.resumen.criticas > 0 ? "text-incipiente" : "text-proceso"}`}>{veredicto}</p>
               <p className="mt-6 max-w-2xl text-xl leading-relaxed text-muted sm:text-2xl">
-                {esBase
+                {conDatos.length === 0 ? "Todavía no hay evidencia de logro para calcular un puntaje." : esBase
                   ? `Este es el punto de partida del ${periodo}: ${conDatos.length - atender} de ${conDatos.length} competencias alcanzan lo esperado.`
                   : esCierre
                     ? `El ${periodo} cierra con ${conDatos.length - atender} de ${conDatos.length} competencias en la meta${cambioPeriodo === null ? "." : ` y un cambio de ${cambioPeriodo >= 0 ? "+" : ""}${cambioPeriodo} puntos desde R1.`}`
@@ -256,7 +262,7 @@ export default async function ReunionPage({
             </div>
             <div className="meeting-score-orbit mx-auto grid size-60 place-items-center rounded-full p-4 sm:size-72" style={{ background: `conic-gradient(${resultadoGlobal >= ESPERADO ? "#35a77d" : resultadoGlobal < 40 ? "#d64a63" : "#d7a536"} ${resultadoGlobal * 3.6}deg, #eceef1 0deg)` }}>
               <div className="grid h-full w-full place-items-center rounded-full bg-white text-center shadow-[inset_0_0_0_1px_rgba(17,19,24,.06)]">
-                <div><span className="font-mono text-6xl font-semibold tabular-nums">{resultadoGlobal}</span><span className="block text-xs uppercase tracking-[.14em] text-muted-2">promedio · meta 70</span></div>
+                <div><span className="font-mono text-6xl font-semibold tabular-nums">{promedioActual === null ? "—" : resultadoGlobal}</span><span className="block text-xs uppercase tracking-[.14em] text-muted-2">promedio · meta 70</span></div>
               </div>
             </div>
           </div>
@@ -299,19 +305,17 @@ export default async function ReunionPage({
               {primera.codigo} {primera.nombre}
             </p>
             <p className="mt-6 text-xl leading-relaxed text-muted sm:text-2xl">
-              Es la que más lejos está de lo esperado
+              {primera.indicadoresConDisenso > 0 ? "Primero, acordar qué cuenta como logro." : <>Es una de las competencias que requiere atención
               {primera.delta !== null && Math.abs(primera.delta) < 1
                 ? " y no se ha movido desde la primera reunión"
                 : ""}
-              .
+              .</>}
             </p>
-            {primera.indicadorMasDebil && (
-              <blockquote className="mt-10 border-l-4 border-incipiente pl-6 text-xl leading-relaxed sm:text-2xl">
-                {primera.indicadorMasDebil.texto}
-              </blockquote>
-            )}
+            <p className="mt-6 border-l-4 border-incipiente pl-6 text-lg">{leerPrioridad(primera).evidencia}</p>
+            <p className="mt-4 text-xl font-medium">{leerPrioridad(primera).accion}</p>
           </div>
         )}
+        {paso === "por-donde" && !primera && <p className="text-2xl text-muted">{conDatos.length ? "El equipo puede acordar cómo sostener los logros observados." : "Reúnan ejemplos del trabajo del curso para definir un primer foco."}</p>}
 
         {paso === "el-equipo" && (
           <div className="flex flex-col gap-8">
@@ -365,6 +369,10 @@ export default async function ReunionPage({
 
         {paso === "acuerdos" && (
           <div>
+            {acuerdos.arrastrados.length > 0 && <div className="mb-6 rounded-2xl border border-border p-5">
+              <h2 className="mb-3 text-lg font-semibold">Pendientes de reuniones anteriores</h2>
+              <ul className="space-y-2 text-sm">{acuerdos.arrastrados.map((a) => <li key={a.id}><strong>R{a.reunion.numero}</strong> · {a.texto} · {a.responsable ?? "Por asignar"} · {a.plazo ?? "Sin plazo"}</li>)}</ul>
+            </div>}
             {acuerdos.deEstaReunion.length > 0 && (
               <ul className="mb-10 flex flex-col gap-5">
                 {acuerdos.deEstaReunion.map((a) => (

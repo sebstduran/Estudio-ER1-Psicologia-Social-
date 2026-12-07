@@ -13,7 +13,7 @@ import {
  * código: la lista vigente está en https://ai.google.dev/gemini-api/docs/models
  */
 export const MODELO = process.env.GEMINI_MODELO ?? "gemini-2.5-flash";
-export const VERSION_PROMPT = "v2";
+export const VERSION_PROMPT = "v3";
 
 // ─── Forma del informe ───────────────────────────────────────
 
@@ -368,10 +368,11 @@ export function construirPrompt(d: Diagnostico, actas: ActaParaAnalisis[] = []):
     partes.push("");
   }
 
-  const faltantes = d.participacion.filter((p) => !p.completo);
-  if (d.participacion.length > 0) {
+  const habilitados = d.participacion.filter((p) => p.esperadas > 0);
+  const faltantes = habilitados.filter((p) => !p.completo);
+  if (habilitados.length > 0) {
     partes.push(
-      `PARTICIPACIÓN: respondieron completo ${d.participacion.length - faltantes.length} de ${d.participacion.length} docentes.`,
+      `PARTICIPACIÓN: respondieron completo ${habilitados.length - faltantes.length} de ${habilitados.length} docentes.`,
       faltantes.length > 0
         ? `Falta o está incompleto: ${faltantes.map((p) => anonimizar(p.nombre)).join(", ")}. Considera esto al calibrar cuánta confianza depositas en las cifras.`
         : "La cobertura está completa.",
@@ -387,8 +388,12 @@ export function construirPrompt(d: Diagnostico, actas: ActaParaAnalisis[] = []):
     "todavía no se ve en su asignatura. NO es un juicio de logro y queda fuera del puntaje.",
     "Si muchos responden eso, el dato es de secuencia curricular (cuándo se enseña), no de",
     "desempeño: no recomiendes reforzar algo que sencillamente aún no se ha enseñado.",
-    "Cuando el pulso es Incipiente o En proceso, el docente elige uno o dos elementos",
-    "curriculares como foco. Esas menciones indican DÓNDE profundizar, pero no son un puntaje.",
+    "En un pulso Incipiente o En proceso, el docente puede señalar hasta dos elementos como foco.",
+    "Son menciones, no puntajes. Si nadie precisó un foco, declara que falta precisarlo.",
+    "Cuando haya disenso, recomienda calibrar la evaluación antes de cambiar la enseñanza.",
+    d.reunionActual?.fase === "CIERRE"
+      ? "En el cierre, compara las mismas competencias con R1 cuando haya datos y propón qué sostener y qué reforzar en el siguiente período."
+      : "Orienta las acciones hacia la próxima reunión.",
     "Solo informa puntaje de un elemento cuando existe evidencia detallada histórica para él.",
     ""
   );
@@ -408,6 +413,7 @@ export function construirPrompt(d: Diagnostico, actas: ActaParaAnalisis[] = []):
     partes.push(
       `Amplitud de evidencia: ${c.amplitudEvidencia} · cobertura ${Math.round(c.coberturaDocente)}% (${c.docentesQueEvaluaron} de ${c.docentesEsperados} docentes esperados)`
     );
+    if (c.indicadoresConDisenso > 0) partes.push("DISENSO en esta competencia. Si no hay detalle por elemento, presenta el desacuerdo solo a nivel de competencia.");
     if (c.delta !== null) {
       const signo = c.delta >= 0 ? "+" : "";
       partes.push(

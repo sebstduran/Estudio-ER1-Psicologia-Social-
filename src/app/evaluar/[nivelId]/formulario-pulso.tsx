@@ -333,11 +333,14 @@ export function FormularioPulso({
               </div>
 
               {necesitaFoco && (
-                <SelectorFocos
+                <details className="rounded-xl border border-border bg-surface-muted/45 p-3">
+                  <summary className="cursor-pointer text-sm font-medium">Precisar qué reforzar <span className="text-xs font-normal text-muted">(opcional)</span></summary>
+                  <div className="mt-3"><SelectorFocos
                   competencia={competencia}
                   seleccionados={seleccionados}
                   onChange={(ids) => setFocos((actuales) => ({ ...actuales, [competencia.id]: ids }))}
-                />
+                  /></div>
+                </details>
               )}
             </div>
 

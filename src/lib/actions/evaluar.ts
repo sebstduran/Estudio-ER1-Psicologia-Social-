@@ -83,9 +83,9 @@ export async function guardarEvaluacion(
       )
     );
     const nivelLogro = logroRaw as (typeof NIVEL_LOGRO)[number];
-    if (REQUIERE_FOCO.has(nivelLogro) && (focos.length === 0 || focos.length > 2)) {
+    if (REQUIERE_FOCO.has(nivelLogro) && focos.length > 2) {
       redirect(
-        `${volver}&asignatura=${asignaturaId}&error=${encodeURIComponent("Cuando hay una dificultad, elige uno o dos focos para reforzar.")}`
+        `${volver}&asignatura=${asignaturaId}&error=${encodeURIComponent("Puedes marcar hasta dos aspectos para reforzar.")}`
       );
     }
     const focosGuardados = new Set(REQUIERE_FOCO.has(nivelLogro) ? focos : []);
